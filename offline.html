@@ -1,0 +1,3775 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#141614">
+  <meta name="description" content="Freeze Glass — an offline steady-frame optical magnifier for medicine bags and tiny chip labels. Auto-selects the sharpest frame with high-contrast reading filters and screen fill light.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Freeze Glass">
+  <meta property="og:description" content="Hold near small text for half a second to auto-freeze the sharpest frame, then zoom and read with high-contrast filters. 100% offline, zero upload.">
+  <title>Freeze Glass</title>
+  <meta name="robots" content="noindex">
+  <style>
+:root {
+  --bg: #141614;
+  --surface: #1d211e;
+  --surface-2: #272d28;
+  --ink: #f4f2ec;
+  --ink-soft: #b3b5ad;
+  --line: #343b35;
+  --accent: #3f6f5c;
+  --accent-bright: #58937b;
+  --amber: #e8b931;
+  --paper-ink: #0b0c0b;
+  --tap-min: 44px;
+  --top-gap: 40px;
+  font: 100%/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+@supports (height: 1svh) {
+  :root { --top-gap: clamp(40px, 5.2svh, 64px); }
+}
+
+@media (max-height: 500px) {
+  :root { --top-gap: 20px; }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+body {
+  padding:
+    calc(env(safe-area-inset-top, 0px) + var(--top-gap))
+    max(12px, env(safe-area-inset-right, 0px))
+    max(12px, env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  display: grid;
+  justify-items: center;
+}
+
+/* Soft screen fill light bezel — illuminates small objects without washing out controls */
+.fill-border {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  border: 0 solid rgba(255, 252, 240, 0.98);
+  box-shadow: inset 0 0 0 0 rgba(255, 252, 240, 0);
+  opacity: 0;
+  transition: opacity 0.16s ease, border-width 0.16s ease;
+}
+
+body.fill-light-on .fill-border {
+  opacity: 1;
+  border-width: clamp(10px, 2.8vw, 22px);
+  box-shadow: inset 0 0 22px 4px rgba(255, 252, 240, 0.42);
+}
+
+main {
+  width: min(100%, 48rem);
+  min-width: 0;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--top-gap) - max(12px, env(safe-area-inset-bottom, 0px)));
+  min-height: 320px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  position: relative;
+  z-index: 5;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.brand-line strong {
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+#version {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.byline {
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  opacity: 0.78;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+button, select, #offline {
+  min-width: 44px;
+  min-height: 44px;
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+  padding: 6px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+button:active {
+  filter: brightness(0.9);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--amber);
+  outline-offset: 2px;
+}
+
+#language {
+  min-width: 6.4rem;
+  max-width: 9.2rem;
+  font-size: 0.88rem;
+  padding-inline: 8px;
+  white-space: nowrap;
+  border-color: var(--line);
+}
+
+.icon-btn {
+  width: 44px;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  border-color: var(--line);
+}
+
+/* Central optical viewport */
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 180px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #0d0f0d;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+
+#video, #frozenCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#video {
+  object-fit: cover;
+  background: #0d0f0d;
+}
+
+#frozenCanvas {
+  touch-action: none;
+  cursor: grab;
+}
+
+#frozenCanvas:active {
+  cursor: grabbing;
+}
+
+#video[hidden], #frozenCanvas[hidden], [hidden] {
+  display: none !important;
+}
+
+.shutter-flash {
+  position: absolute;
+  inset: 0;
+  background: #faf8f0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.shutter-flash.active {
+  animation: flashPulse 0.24s ease-out;
+}
+
+@keyframes flashPulse {
+  0% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+/* Precision viewfinder reticle */
+.reticle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.reticle-svg {
+  width: min(58%, 220px);
+  height: auto;
+  overflow: visible;
+}
+
+.reticle-corner {
+  fill: none;
+  stroke: rgba(244, 242, 236, 0.58);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.reticle-track {
+  fill: none;
+  stroke: rgba(244, 242, 236, 0.16);
+  stroke-width: 2.6;
+}
+
+.reticle-arc {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 60px 60px;
+  stroke-dasharray: 213.63;
+  stroke-dashoffset: 213.63;
+  transition: stroke 0.12s ease;
+}
+
+.reticle.is-sharp .reticle-corner {
+  stroke: rgba(232, 185, 49, 0.92);
+}
+
+.reticle.is-sharp .reticle-arc {
+  stroke: var(--amber);
+}
+
+/* Status capsule */
+.status-bar {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 92px);
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(16, 18, 16, 0.78);
+  border: 1px solid rgba(244, 242, 236, 0.16);
+  font-size: 0.82rem;
+  line-height: 1.2;
+  backdrop-filter: blur(8px);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  flex-shrink: 0;
+}
+
+.status-dot.steady { background: var(--amber); }
+.status-dot.live { background: var(--accent-bright); }
+.status-dot.frozen { background: #f4f2ec; }
+.status-dot.warn { background: #d4825a; }
+
+.metric-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  min-width: 3.6ch;
+  text-align: end;
+  font-size: 0.76rem;
+}
+
+.zoom-badge {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 10;
+  min-height: 36px;
+  min-width: 4.8ch;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 18, 16, 0.82);
+  border: 1px solid rgba(244, 242, 236, 0.22);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  backdrop-filter: blur(8px);
+}
+
+/* Clean idle / fallback card inside viewport */
+.fallback-card {
+  position: relative;
+  z-index: 6;
+  max-width: min(92%, 23rem);
+  padding: 20px 18px;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.fallback-icon {
+  color: var(--ink-soft);
+  opacity: 0.9;
+}
+
+.fallback-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+
+.fallback-hint {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fffef9;
+  border-color: var(--accent-bright);
+  padding: 10px 18px;
+  font-weight: 600;
+  min-height: 48px;
+}
+
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--line);
+  padding: 10px 16px;
+  font-weight: 500;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.full-btn {
+  width: 100%;
+}
+
+/* Bottom single-hand thumb dock with locked coordinates */
+.controls-dock {
+  display: grid;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sub-strip {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sub-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.88rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.chip-icon {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  max-width: calc(100% - 52px);
+}
+
+.seg-btn {
+  min-height: 38px;
+  min-width: 58px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: transparent;
+  border: 0;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.seg-btn.active {
+  background: var(--ink);
+  color: var(--paper-ink);
+  font-weight: 650;
+}
+
+.seg-btn[data-filter="yellow"].active {
+  background: var(--amber);
+  color: var(--paper-ink);
+}
+
+.main-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+}
+
+.side-slot {
+  display: flex;
+  align-items: center;
+}
+
+.side-slot:first-child,
+#frozenLeftSlot {
+  justify-content: flex-end;
+}
+
+.main-controls > .side-slot:last-child {
+  justify-content: flex-start;
+}
+
+.side-btn {
+  min-width: 72px;
+  min-height: 60px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.78rem;
+  line-height: 1.1;
+}
+
+.side-btn.active {
+  background: var(--accent);
+  border-color: var(--accent-bright);
+  color: #fffef9;
+}
+
+#lightBtn.active {
+  background: #f6f2df;
+  border-color: #ffffff;
+  color: #151715;
+}
+
+.zoom-pair {
+  gap: 6px;
+}
+
+.step-btn {
+  width: 48px;
+  min-width: 48px;
+  height: 60px;
+  padding: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Central tactile optical shutter */
+.shutter-btn {
+  width: 74px;
+  height: 74px;
+  padding: 4px;
+  border-radius: 50%;
+  background: transparent;
+  border: 2.5px solid var(--ink);
+  display: grid;
+  place-items: center;
+}
+
+.shutter-core {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper-ink);
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  padding: 4px;
+  overflow: hidden;
+}
+
+main[data-mode="frozen"] .shutter-btn {
+  border-color: var(--amber);
+}
+
+main[data-mode="frozen"] .shutter-core {
+  background: var(--amber);
+  color: var(--paper-ink);
+}
+
+/* Non-shifting toast positioned above primary thumb controls */
+.toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 116px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: #f4f2ec;
+  color: #141614;
+  font-size: 0.88rem;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  max-width: calc(100vw - 24px);
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+html[dir="rtl"] .toast {
+  transform: translateX(50%);
+}
+
+.toast.show {
+  opacity: 1;
+}
+
+/* Help dialog (aligned with webapp-kit template) */
+dialog {
+  color: var(--ink);
+  width: min(92vw, 30rem);
+  max-height: 86dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  padding: 20px;
+}
+
+dialog::backdrop {
+  background: rgba(8, 10, 9, 0.72);
+}
+
+dialog form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+h2 { margin: 0; font-size: 1.2rem; }
+h3 { margin: 1.1rem 0 0.35rem; font-size: 0.98rem; }
+p { margin: 0.3rem 0 0.65rem; font-size: 0.92rem; line-height: 1.55; color: var(--ink-soft); }
+
+.share-row {
+  margin-bottom: 12px;
+}
+
+.privacy-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.settings-box {
+  margin: 14px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.settings-box h3 {
+  margin: 0 0 2px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.setting-row select {
+  min-width: 8.5rem;
+  max-width: 55%;
+  font-size: 0.88rem;
+  border-color: var(--line);
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent-bright);
+  cursor: pointer;
+}
+
+#offline {
+  display: block;
+  margin-top: 1rem;
+  text-align: center;
+  text-decoration: none;
+  background: var(--accent);
+  color: #fffef9;
+  border-color: var(--accent-bright);
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
+#offline small {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
+#update[hidden] { display: none }
+#update {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+
+#updateStatus:not(:empty) {
+  display: block;
+  margin-block: 6px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+/* Version history */
+#versions {
+  margin-block: 1rem;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+#versions summary {
+  display: list-item;
+  margin: 0;
+  padding-block: 12px;
+  min-height: 46px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+#versions[open] { padding-bottom: 10px; }
+#versions p { margin: 6px 0 12px; font-size: 0.9rem; line-height: 1.5; }
+.current-version { font-weight: 600; color: var(--ink); }
+#pastVersions { list-style: none; padding: 0; margin: 0; }
+#pastVersions li { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+#pastVersions div { flex: 1 0 6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#pastVersions time { display: block; font-weight: 400; font-size: 0.82rem; color: var(--ink-soft); }
+#pastVersions a, #allVersions { display: flex; align-items: center; justify-content: center; font: inherit; color: var(--ink); background: var(--surface-2); text-decoration: none; padding: 8px 12px; border-radius: 12px; min-width: 48px; min-height: 44px; text-align: center; touch-action: manipulation; }
+#pastVersions span { display: flex; flex-wrap: wrap; gap: 6px; flex: 2 0 max-content; max-width: 100%; }
+#pastVersions a { flex: 1 0 auto; min-width: 4rem; max-width: 100%; overflow-wrap: break-word; }
+#allVersions { width: 100%; margin-top: 4px; cursor: pointer; }
+
+footer {
+  border-top: 1px solid var(--line);
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  font-size: 0.88rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.footer-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: #a9d0bf;
+}
+
+footer summary {
+  color: #a9d0bf;
+  cursor: pointer;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+/* Landscape compact phones */
+@media (max-height: 500px) and (orientation: landscape) {
+  main {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .shutter-btn { width: 58px; height: 58px; }
+  .side-btn, .step-btn { min-height: 48px; height: 48px; }
+  .main-controls { min-height: 58px; }
+}
+
+/* Small phones narrow width */
+@media (max-width: 400px) {
+  .brand-line strong { font-size: 0.96rem; }
+  #language { min-width: 5.4rem; max-width: 7.4rem; font-size: 0.82rem; }
+  .seg-btn { min-width: 50px; padding: 5px 9px; font-size: 0.82rem; }
+  .side-btn { min-width: 62px; padding: 6px 6px; }
+  .step-btn { width: 44px; min-width: 44px; }
+  .shutter-btn { width: 68px; height: 68px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body>
+  <div id="fillBorder" class="fill-border" aria-hidden="true"></div>
+  <main id="app" data-mode="live">
+    <header>
+      <div class="brand-line">
+        <strong id="appTitle" data-text="appTitle">Freeze Glass</strong>
+        <small id="version" dir="ltr">v001 · Beta</small>
+        <span class="byline" dir="ltr">by TaiOne</span>
+      </div>
+      <div class="header-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" class="icon-btn" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <section id="stage" class="stage" aria-label="Magnifier viewport">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="frozenCanvas" hidden></canvas>
+      <div id="shutterFlash" class="shutter-flash" aria-hidden="true"></div>
+
+      <!-- Subtle optical reticle & auto-freeze progress ring (live mode) -->
+      <div id="reticle" class="reticle" aria-hidden="true" hidden>
+        <svg viewBox="0 0 120 120" class="reticle-svg">
+          <path class="reticle-corner" d="M18 34V18h16M86 18h16v16M102 86v16H86M34 102H18V86"/>
+          <circle class="reticle-track" cx="60" cy="60" r="34"/>
+          <circle id="reticleArc" class="reticle-arc" cx="60" cy="60" r="34"/>
+        </svg>
+      </div>
+
+      <!-- Clean status capsule at top edge of viewport -->
+      <div id="statusBar" class="status-bar" aria-live="polite">
+        <span id="statusDot" class="status-dot" aria-hidden="true"></span>
+        <span id="statusLabel" data-text="stateReady">Camera ready</span>
+        <span id="metricValue" class="metric-value" dir="ltr" hidden>0</span>
+      </div>
+
+      <!-- Zoom badge shown while reading a frozen frame -->
+      <button id="zoomReset" type="button" class="zoom-badge" dir="ltr" hidden aria-label="Reset zoom to 1x">1.0×</button>
+
+      <!-- Idle / permission / no-camera fallback overlay -->
+      <div id="fallbackCard" class="fallback-card">
+        <div class="fallback-icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 17V11a2 2 0 0 1 2-2h6M31 9h6a2 2 0 0 1 2 2v6M39 31v6a2 2 0 0 1-2 2h-6M17 39h-6a2 2 0 0 1-2-2v-6"/>
+            <circle cx="22.5" cy="22.5" r="8.5"/>
+            <path d="m29 29 5 5"/>
+          </svg>
+        </div>
+        <p id="fallbackTitle" class="fallback-title" data-text="cameraPrompt">Ready to magnify small print</p>
+        <p id="fallbackHint" class="fallback-hint" data-text="cameraHint">Everything stays on this device. No saving to album, no uploads.</p>
+        <div class="fallback-actions">
+          <button id="startCamera" type="button" class="btn-primary" data-text="openCamera">Start camera</button>
+          <button id="openImage" type="button" class="btn-secondary" data-text="loadPhoto">Open photo</button>
+        </div>
+      </div>
+
+      <input id="fileInput" type="file" accept="image/*" hidden>
+    </section>
+
+    <div class="controls-dock">
+      <!-- Fixed-height secondary strip (prevents primary buttons from shifting Y position) -->
+      <div class="sub-strip">
+        <div id="liveSub" class="sub-row">
+          <button id="switchCam" type="button" class="chip-btn" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10a9 9 0 0 1 15-5.3L21 8"/>
+              <path d="M21 3v5h-5"/>
+              <path d="M21 14a9 9 0 0 1-15 5.3L3 16"/>
+              <path d="M3 21v-5h5"/>
+            </svg>
+            <span data-text="flipCam">Switch</span>
+          </button>
+          <button id="subOpenImage" type="button" class="chip-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <circle cx="9" cy="10" r="1.5"/>
+              <path d="m21 16-5-5-4 4-2-2-7 6"/>
+            </svg>
+            <span data-text="loadPhoto">Open photo</span>
+          </button>
+          <button id="stopCam" type="button" class="chip-btn" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+            <span data-text="stopCam">Pause</span>
+          </button>
+        </div>
+
+        <div id="frozenSub" class="sub-row" hidden>
+          <div class="segmented" role="group" aria-label="Reading filter">
+            <button id="filterNatural" type="button" class="seg-btn active" data-filter="natural" data-text="filterNatural">Color</button>
+            <button id="filterBw" type="button" class="seg-btn" data-filter="bw" data-text="filterBw">B/W</button>
+            <button id="filterYellow" type="button" class="seg-btn" data-filter="yellow" data-text="filterYellow">Amber</button>
+          </div>
+          <button id="rotateBtn" type="button" class="chip-icon" aria-label="Rotate 90 degrees">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>
+              <path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Primary thumb zone (coordinates locked between live & frozen states) -->
+      <div class="main-controls">
+        <div id="liveLeftSlot" class="side-slot">
+          <button id="autoToggle" type="button" class="side-btn active" aria-pressed="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7"/>
+              <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+            </svg>
+            <span data-text="autoMode">Auto</span>
+          </button>
+        </div>
+
+        <div id="frozenLeftSlot" class="side-slot zoom-pair" hidden>
+          <button id="zoomOut" type="button" class="step-btn" aria-label="Zoom out">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+              <path d="M5 12h14"/>
+            </svg>
+          </button>
+          <button id="zoomIn" type="button" class="step-btn" aria-label="Zoom in">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="shutterBtn" type="button" class="shutter-btn" aria-label="Freeze sharpest frame">
+          <span class="shutter-core">
+            <span id="shutterText" data-text="freeze">Freeze</span>
+          </span>
+        </button>
+
+        <div class="side-slot">
+          <button id="lightBtn" type="button" class="side-btn" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+            </svg>
+            <span data-text="light">Light</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog aria-labelledby="guide">
+    <form method="dialog">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" aria-label="Close">×</button>
+    </form>
+
+    <!-- Pure personal utility: share link sits at the top of Help (R053) -->
+    <div class="share-row">
+      <button id="copyShare" type="button" class="btn-secondary full-btn">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="9" width="11" height="11" rx="2"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        <span data-text="shareLink">Copy tool link</span>
+      </button>
+    </div>
+
+    <p data-text="intro"></p>
+    <p class="privacy-note" data-text="privacyNote"></p>
+
+    <div class="settings-box">
+      <h3 data-text="settingsTitle">Reading &amp; capture preferences</h3>
+      <label class="setting-row" for="sensitivitySelect">
+        <span data-text="sensitivityLabel">Auto-freeze hold</span>
+        <select id="sensitivitySelect">
+          <option value="steady" data-text="sensSteady">Steady (0.7s)</option>
+          <option value="balanced" data-text="sensBalanced" selected>Balanced (0.5s)</option>
+          <option value="fast" data-text="sensFast">Fast (0.35s)</option>
+        </select>
+      </label>
+      <label class="setting-row" for="contrastSelect">
+        <span data-text="contrastLabel">High-contrast ink</span>
+        <select id="contrastSelect">
+          <option value="soft" data-text="contrastSoft">Soft</option>
+          <option value="standard" data-text="contrastStandard" selected>Standard</option>
+          <option value="strong" data-text="contrastStrong">Crisp</option>
+        </select>
+      </label>
+      <label class="setting-row checkbox-row" for="showMetricsToggle">
+        <span data-text="showMetricsLabel">Show sharpness index</span>
+        <input id="showMetricsToggle" type="checkbox">
+      </label>
+    </div>
+
+    <p data-text="fixedVersion"></p>
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=freeze-glass&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <details dir="ltr" lang="en"><summary>© 2026 TaiOne · MIT License</summary><pre>MIT License
+
+Copyright (c) 2026 TaiOne
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre></details>
+      </div>
+    </footer>
+  </dialog>
+<script>
+const RELEASE = 'v001';
+</script>
+<script>
+'use strict';
+
+const messages = {
+  "en": {
+    "name": "English",
+    "appTitle": "Freeze Glass",
+    "pastTitle": "Version history",
+    "pastCurrent": "Current version",
+    "pastHint": "Open a fixed version in a new tab with separate settings, or download its HTML file. Your current app stays unchanged.",
+    "openPast": "Open",
+    "savePast": "Download",
+    "pastAll": "Show all versions",
+    "pastLoading": "Loading…",
+    "pastEmpty": "No earlier versions available.",
+    "pastUnavailable": "Connect to the internet and reopen version history to retry.",
+    "language": "Language",
+    "auto": "Automatic",
+    "help": "Help",
+    "close": "Close",
+    "installApple": "In Safari, tap Share → Add to Home Screen → Add.",
+    "installAndroid": "In Chrome, open the ⋮ menu and choose Install or Add to Home screen. Follow the prompts.",
+    "download": "Download offline HTML",
+    "browserUpdates": "Your browser checks for updates when you open this page.",
+    "updates": "To update this installed app, select “Check for updates and install”. The new version takes effect next time you open it.",
+    "downloadHelp": "Save the current version as an offline HTML file. This does not update the installed app. Download again for a newer version.",
+    "fixedVersion": "The HTML file never updates itself, even online. Download it again for a newer version.",
+    "author": "TaiOne sounds like Taiwan. If these little tools make your day a bit easier, I hope they’ll bring Taiwan a little closer to your heart.",
+    "feedback": "Report issue / suggestion / wish",
+    "checkUpdate": "Check for updates and install",
+    "checking": "Checking…",
+    "latest": "Already up to date.",
+    "updated": "Update saved. It will apply next time you open the app.",
+    "updateFailed": "Update failed. Try again when online.",
+    "stateReady": "Camera ready",
+    "stateLive": "Point at small text",
+    "stateAiming": "Hold steady",
+    "stateSteady": "Locking sharpest frame",
+    "stateMoving": "Too shaky — hold still",
+    "stateSoft": "Move slightly back to focus",
+    "stateDark": "Too dim — tap Light",
+    "stateFrozen": "Frame frozen",
+    "statePaused": "Camera paused",
+    "stateDenied": "Camera blocked",
+    "stateNoCam": "No camera found",
+    "stateInsecure": "HTTPS required for camera",
+    "statePhoto": "Photo loaded",
+    "cameraPrompt": "Ready to magnify small print",
+    "cameraHint": "Pure optical freezing on this device. No saving to album, zero uploads.",
+    "openCamera": "Start camera",
+    "loadPhoto": "Open photo",
+    "flipCam": "Switch",
+    "stopCam": "Pause",
+    "filterNatural": "Color",
+    "filterBw": "B/W",
+    "filterYellow": "Amber",
+    "rotateLabel": "Rotate 90 degrees",
+    "autoMode": "Auto",
+    "freeze": "Freeze",
+    "retake": "Live",
+    "light": "Light",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomReset": "Reset zoom to 1x",
+    "shareLink": "Copy tool link",
+    "copied": "Link copied",
+    "copyFailed": "Copy unavailable",
+    "intro": "Hold your camera near medicine bags, expiry dates, or tiny chip markings. Stay steady for half a second and Freeze Glass automatically picks the sharpest frame using Laplacian focus estimation, then lets you bring the screen back to a comfortable distance to pinch-zoom and read.",
+    "privacyNote": "Privacy first: all frames stay strictly in temporary memory on this device. Nothing is saved to your photo library or uploaded anywhere. Works 100% offline.",
+    "settingsTitle": "Reading & capture preferences",
+    "sensitivityLabel": "Auto-freeze hold",
+    "sensSteady": "Steady (0.7s)",
+    "sensBalanced": "Balanced (0.5s)",
+    "sensFast": "Fast (0.35s)",
+    "contrastLabel": "High-contrast ink",
+    "contrastSoft": "Soft",
+    "contrastStandard": "Standard",
+    "contrastStrong": "Crisp",
+    "showMetricsLabel": "Show sharpness index",
+    "torchActive": "LED light on",
+    "screenLightActive": "Screen light on",
+    "photoError": "Could not open image"
+  },
+  "zh-TW": {
+    "name": "繁體中文",
+    "appTitle": "穩定定格閱讀鏡",
+    "pastTitle": "歷史版本",
+    "pastCurrent": "目前版本",
+    "pastHint": "開啟舊版會另開分頁，版本固定、設定分開保存，不影響目前版本。也可下載單檔 HTML。",
+    "openPast": "開啟",
+    "savePast": "下載",
+    "pastAll": "顯示全部版本",
+    "pastLoading": "載入中…",
+    "pastEmpty": "目前沒有可用的舊版。",
+    "pastUnavailable": "無法載入。請確認網路連線後重新展開歷史版本。",
+    "language": "語言",
+    "auto": "自動偵測",
+    "help": "使用說明",
+    "close": "關閉",
+    "installApple": "在 Safari 點「分享」→「加入主畫面」→「加入」。",
+    "installAndroid": "在 Chrome 點「⋮」，選擇「安裝」或「加到主畫面」，再依畫面提示操作。",
+    "download": "下載離線版 HTML",
+    "browserUpdates": "連網開啟或重新載入時，瀏覽器會自動檢查並套用新版。",
+    "updates": "主畫面版只在你按「檢查更新並安裝」時更新，下次開啟時生效。",
+    "downloadHelp": "另存目前版本為離線 HTML。下載不會更新主畫面版。要用新版，請更新後再下載。",
+    "fixedVersion": "離線 HTML 即使連網也不會自動更新。想用新版時，請重新下載。",
+    "author": "TaiOne，諧音「臺灣」。希望你喜歡這些小工具，也因此多喜歡臺灣一點。",
+    "feedback": "回報問題／建議／敲碗",
+    "checkUpdate": "檢查更新並安裝",
+    "checking": "檢查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下載，下次開啟時生效。",
+    "updateFailed": "更新失敗，請確認連線後再試。",
+    "stateReady": "鏡頭就緒",
+    "stateLive": "對準小字",
+    "stateAiming": "保持穩定",
+    "stateSteady": "鎖定最清晰幀",
+    "stateMoving": "晃動過大，請穩住",
+    "stateSoft": "稍微拉遠以對焦",
+    "stateDark": "光線不足，可開補光",
+    "stateFrozen": "已定格",
+    "statePaused": "鏡頭已暫停",
+    "stateDenied": "未取得鏡頭權限",
+    "stateNoCam": "找不到可用鏡頭",
+    "stateInsecure": "即時鏡頭需使用 HTTPS",
+    "statePhoto": "已載入本機照片",
+    "cameraPrompt": "準備放大藥袋與小字",
+    "cameraHint": "純本機光學定格運算，不存相簿、零上傳。",
+    "openCamera": "開啟鏡頭",
+    "loadPhoto": "讀取照片",
+    "flipCam": "切換鏡頭",
+    "stopCam": "暫停",
+    "filterNatural": "原色",
+    "filterBw": "白底黑字",
+    "filterYellow": "黑底黃字",
+    "rotateLabel": "旋轉 90 度",
+    "autoMode": "自動",
+    "freeze": "定格",
+    "retake": "重拍",
+    "light": "補光",
+    "zoomIn": "放大",
+    "zoomOut": "縮小",
+    "zoomReset": "重設為 1 倍",
+    "shareLink": "複製工具連結",
+    "copied": "已複製連結",
+    "copyFailed": "無法複製連結",
+    "intro": "將鏡頭靠近藥袋、保存期限或 IC 晶片小字，穩定半秒即以拉普拉斯銳利度自動挑選最清晰的一幀定格；之後可將手機拿回舒服距離，雙指縮放慢慢閱讀，並切換高對比濾鏡。",
+    "privacyNote": "隱私保證：所有影像僅暫存於瀏覽器記憶體中處理，不存入相簿、絕不上傳，斷網離線也能完整使用。",
+    "settingsTitle": "閱讀與定格偏好",
+    "sensitivityLabel": "自動定格穩定時間",
+    "sensSteady": "穩重（0.7 秒）",
+    "sensBalanced": "標準（0.5 秒）",
+    "sensFast": "快速（0.35 秒）",
+    "contrastLabel": "高對比筆畫強度",
+    "contrastSoft": "柔和",
+    "contrastStandard": "標準",
+    "contrastStrong": "銳利",
+    "showMetricsLabel": "顯示銳利度數值",
+    "torchActive": "補光燈已開啟",
+    "screenLightActive": "螢幕補光已開啟",
+    "photoError": "無法讀取這張圖片"
+  },
+  "zh-CN": {
+    "name": "简体中文",
+    "appTitle": "稳定定格阅读镜",
+    "pastTitle": "历史版本",
+    "pastCurrent": "当前版本",
+    "pastHint": "旧版会在新标签页中打开，版本固定，设置单独保存，不影响当前版本。也可下载单个 HTML 文件。",
+    "openPast": "打开",
+    "savePast": "下载",
+    "pastAll": "显示全部版本",
+    "pastLoading": "正在加载…",
+    "pastEmpty": "暂无可用的旧版。",
+    "pastUnavailable": "加载失败。请联网后重新展开历史版本。",
+    "language": "语言",
+    "auto": "自动检测",
+    "help": "使用说明",
+    "close": "关闭",
+    "installApple": "在 Safari 中点“分享”→“添加到主屏幕”→“添加”。",
+    "installAndroid": "在 Chrome 中点按“⋮”，选择“安装”或“添加到主屏幕”，再按提示操作。",
+    "download": "下载离线版 HTML",
+    "browserUpdates": "浏览器每次打开时自动检查并更新。",
+    "updates": "主屏幕版仅在你点击“检查更新并安装”时更新，下次打开时生效。",
+    "downloadHelp": "将当前版本另存为离线 HTML。下载不会更新已安装的应用。更新后请重新下载。",
+    "fixedVersion": "离线 HTML 即使联网也不会自动更新。想用新版时，请重新下载。",
+    "author": "TaiOne，谐音“台湾”。希望你喜欢这些小工具，也因此多喜欢台湾一点。",
+    "feedback": "反馈问题／建议／许愿",
+    "checkUpdate": "检查更新并安装",
+    "checking": "检查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下载，下次打开时生效。",
+    "updateFailed": "更新失败，请检查网络后重试。",
+    "stateReady": "镜头就绪",
+    "stateLive": "对准小字",
+    "stateAiming": "保持稳定",
+    "stateSteady": "锁定最清晰帧",
+    "stateMoving": "晃动过大，请稳住",
+    "stateSoft": "略微拉远以便对焦",
+    "stateDark": "光线不足，可开补光",
+    "stateFrozen": "已定格",
+    "statePaused": "镜头已暂停",
+    "stateDenied": "未取得镜头权限",
+    "stateNoCam": "找不到可用镜头",
+    "stateInsecure": "实时镜头需使用 HTTPS",
+    "statePhoto": "已载入本机照片",
+    "cameraPrompt": "准备放大药袋与小字",
+    "cameraHint": "纯本机光学定格运算，不存相册、零上传。",
+    "openCamera": "开启镜头",
+    "loadPhoto": "读取照片",
+    "flipCam": "切换镜头",
+    "stopCam": "暂停",
+    "filterNatural": "原色",
+    "filterBw": "白底黑字",
+    "filterYellow": "黑底黄字",
+    "rotateLabel": "旋转 90 度",
+    "autoMode": "自动",
+    "freeze": "定格",
+    "retake": "重拍",
+    "light": "补光",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "zoomReset": "重设为 1 倍",
+    "shareLink": "复制工具链接",
+    "copied": "已复制链接",
+    "copyFailed": "无法复制链接",
+    "intro": "将镜头靠近药袋、保质期或芯片小字，稳定半秒即用拉普拉斯锐利度自动挑选最清晰的一帧定格；之后可把手机拿回舒适距离，双指缩放慢慢阅读，并切换高对比滤镜。",
+    "privacyNote": "隐私保证：所有画面仅暂存于浏览器内存中处理，不存入相册、绝不上传，离线也能完整使用。",
+    "settingsTitle": "阅读与定格偏好",
+    "sensitivityLabel": "自动定格稳定时间",
+    "sensSteady": "稳重（0.7 秒）",
+    "sensBalanced": "标准（0.5 秒）",
+    "sensFast": "快速（0.35 秒）",
+    "contrastLabel": "高对比笔画强度",
+    "contrastSoft": "柔和",
+    "contrastStandard": "标准",
+    "contrastStrong": "锐利",
+    "showMetricsLabel": "显示锐利度数值",
+    "torchActive": "补光灯已开启",
+    "screenLightActive": "屏幕补光已开启",
+    "photoError": "无法读取该图片"
+  },
+  "ja": {
+    "name": "日本語",
+    "appTitle": "静止ルーペ",
+    "pastTitle": "バージョン履歴",
+    "pastCurrent": "現在のバージョン",
+    "pastHint": "旧版は別のタブで開きます。自動更新はなく、設定は別に保存されます。現在の版には影響しません。HTML ファイルもダウンロードできます。",
+    "openPast": "開く",
+    "savePast": "ダウンロード",
+    "pastAll": "すべてのバージョンを表示",
+    "pastLoading": "読み込み中…",
+    "pastEmpty": "利用できる旧版はありません。",
+    "pastUnavailable": "接続を確認して履歴を開き直してください。",
+    "language": "言語",
+    "auto": "自動",
+    "help": "使い方",
+    "close": "閉じる",
+    "installApple": "Safari で「共有」→「ホーム画面に追加」→「追加」。",
+    "installAndroid": "Chrome で「⋮」をタップし、「インストール」または「ホーム画面に追加」を選んで画面の指示に従います。",
+    "download": "オフライン版 HTML を保存",
+    "browserUpdates": "ブラウザでは開くたびに更新を確認します。",
+    "updates": "インストール版は「更新を確認してインストール」を押したときだけ更新され、次回起動時に反映されます。",
+    "downloadHelp": "現在の版をオフライン用 HTML として保存します。インストール版は更新されません。更新後に再度ダウンロードしてください。",
+    "fixedVersion": "HTML ファイルはオンラインでも自動更新されません。新版を使うには再度ダウンロードしてください。",
+    "author": "TaiOne は「台湾」と響きが似ています。この小さなツールを気に入って、台湾のことも少し好きになってくれたらうれしいです。",
+    "feedback": "不具合報告・ご提案・リクエスト",
+    "checkUpdate": "更新を確認してインストール",
+    "checking": "確認中…",
+    "latest": "最新のバージョンです。",
+    "updated": "次回起動時に新しいバージョンが適用されます。",
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。",
+    "stateReady": "カメラ準備完了",
+    "stateLive": "小さな文字に合わせてください",
+    "stateAiming": "動かさないでください",
+    "stateSteady": "最も鮮明なフレームを選択中",
+    "stateMoving": "手ぶれしています",
+    "stateSoft": "少し離してピントを合わせてください",
+    "stateDark": "暗すぎます。ライトをお試しください",
+    "stateFrozen": "静止中",
+    "statePaused": "一時停止中",
+    "stateDenied": "カメラが許可されていません",
+    "stateNoCam": "カメラが見つかりません",
+    "stateInsecure": "カメラには HTTPS が必要です",
+    "statePhoto": "写真を読み込みました",
+    "cameraPrompt": "薬袋や小さな文字を拡大",
+    "cameraHint": "すべて端末内で処理。アルバム保存なし・送信ゼロ。",
+    "openCamera": "カメラを開く",
+    "loadPhoto": "写真を開く",
+    "flipCam": "切替",
+    "stopCam": "停止",
+    "filterNatural": "カラー",
+    "filterBw": "白黒反転",
+    "filterYellow": "黒地・黄",
+    "rotateLabel": "90度回転",
+    "autoMode": "自動",
+    "freeze": "静止",
+    "retake": "再開",
+    "light": "ライト",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "zoomReset": "1倍に戻す",
+    "shareLink": "リンクをコピー",
+    "copied": "コピーしました",
+    "copyFailed": "コピーできませんでした",
+    "intro": "薬袋や賞味期限、電子部品の刻印に近づけて半秒ほど安定させると、ラプラシアン鮮鋭度で最もくっきりした 1 コマを自動静止します。見やすい距離に戻してピンチ拡大・高コントラスト表示でゆっくり読めます。",
+    "privacyNote": "プライバシー保護：映像は端末内のメモリのみで処理され、写真アプリへの保存や外部送信は一切行いません。オフラインでも完全に動作します。",
+    "settingsTitle": "表示・静止の設定",
+    "sensitivityLabel": "自動静止の待ち時間",
+    "sensSteady": "じっくり（0.7秒）",
+    "sensBalanced": "標準（0.5秒）",
+    "sensFast": "すばやく（0.35秒）",
+    "contrastLabel": "高コントラスト強度",
+    "contrastSoft": "やわらかめ",
+    "contrastStandard": "標準",
+    "contrastStrong": "くっきり",
+    "showMetricsLabel": "鮮鋭度スコアを表示",
+    "torchActive": "LEDライト点灯",
+    "screenLightActive": "画面ライト点灯",
+    "photoError": "画像を読み込めませんでした"
+  },
+  "ko": {
+    "name": "한국어",
+    "appTitle": "정지 돋보기",
+    "pastTitle": "버전 기록",
+    "pastCurrent": "현재 버전",
+    "pastHint": "이전 버전은 새 탭에서 열리며 자동으로 업데이트되지 않습니다. 설정은 별도로 저장되며 현재 버전에는 영향을 주지 않습니다. HTML 파일도 받을 수 있습니다.",
+    "openPast": "열기",
+    "savePast": "다운로드",
+    "pastAll": "모든 버전 표시",
+    "pastLoading": "불러오는 중…",
+    "pastEmpty": "사용 가능한 이전 버전이 없습니다.",
+    "pastUnavailable": "인터넷 연결을 확인하고 버전 기록을 다시 여세요.",
+    "language": "언어",
+    "auto": "자동",
+    "help": "도움말",
+    "close": "닫기",
+    "installApple": "Safari에서 공유 → 홈 화면에 추가 → 추가를 탭하세요.",
+    "installAndroid": "Chrome에서 ⋮ 메뉴를 열고 설치 또는 홈 화면에 추가를 선택한 다음 화면 안내를 따르세요.",
+    "download": "오프라인 HTML 다운로드",
+    "browserUpdates": "브라우저에서는 열 때마다 업데이트를 확인합니다.",
+    "updates": "설치된 앱은 ‘업데이트 확인 및 설치’를 누를 때만 업데이트됩니다. 다음 실행부터 적용됩니다.",
+    "downloadHelp": "현재 버전을 오프라인 HTML로 저장합니다. 설치된 앱은 업데이트되지 않습니다. 업데이트 후 다시 다운로드하세요.",
+    "fixedVersion": "HTML 파일은 인터넷에 연결해도 자동으로 업데이트되지 않습니다. 새 버전은 다시 다운로드하세요.",
+    "author": "TaiOne은 대만의 영어 이름인 Taiwan과 발음이 비슷해요. 이 작은 도구들이 마음에 드셨다면 대만도 조금 더 좋아해 주시면 좋겠어요.",
+    "feedback": "문제 신고 / 제안 / 새 앱 요청",
+    "checkUpdate": "업데이트 확인 및 설치",
+    "checking": "확인 중…",
+    "latest": "최신 버전입니다.",
+    "updated": "새 버전은 다음에 열 때 적용됩니다.",
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+    "stateReady": "카메라 준비됨",
+    "stateLive": "작은 글자에 맞추세요",
+    "stateAiming": "잠시 고정하세요",
+    "stateSteady": "가장 선명한 화면 포착 중",
+    "stateMoving": "흔들립니다 — 고정하세요",
+    "stateSoft": "조금 떨어져 초점을 맞추세요",
+    "stateDark": "어둡습니다 — 조명 켜기",
+    "stateFrozen": "정지됨",
+    "statePaused": "일시 정지",
+    "stateDenied": "카메라 권한이 거부됨",
+    "stateNoCam": "카메라를 찾을 수 없음",
+    "stateInsecure": "카메라는 HTTPS가 필요합니다",
+    "statePhoto": "사진 불러옴",
+    "cameraPrompt": "약봉투와 작은 글자 확대",
+    "cameraHint": "기기 내에서만 처리되며 앨범 저장 및 업로드가 없습니다.",
+    "openCamera": "카메라 시작",
+    "loadPhoto": "사진 열기",
+    "flipCam": "전환",
+    "stopCam": "정지",
+    "filterNatural": "원본",
+    "filterBw": "흑백",
+    "filterYellow": "검정·노랑",
+    "rotateLabel": "90도 회전",
+    "autoMode": "자동",
+    "freeze": "정지",
+    "retake": "다시",
+    "light": "조명",
+    "zoomIn": "확대",
+    "zoomOut": "축소",
+    "zoomReset": "1배로 초기화",
+    "shareLink": "도구 링크 복사",
+    "copied": "링크 복사됨",
+    "copyFailed": "복사할 수 없음",
+    "intro": "약봉투, 유통기한, 부품 각인 가까이 대고 0.5초간 흔들림 없이 유지하면 라플라시안 선명도로 가장 또렷한 한 장면을 자동 정지합니다. 편한 거리로 가져와 확대와 고대비 필터로 읽으세요.",
+    "privacyNote": "개인정보 보호: 모든 화면은 메모리에서만 임시 처리되며 갤러리 저장이나 외부 업로드가 전혀 없습니다. 오프라인에서도 작동합니다.",
+    "settingsTitle": "읽기 및 정지 설정",
+    "sensitivityLabel": "자동 정지 대기 시간",
+    "sensSteady": "안정 (0.7초)",
+    "sensBalanced": "표준 (0.5초)",
+    "sensFast": "빠름 (0.35초)",
+    "contrastLabel": "고대비 강도",
+    "contrastSoft": "부드럽게",
+    "contrastStandard": "표준",
+    "contrastStrong": "선명하게",
+    "showMetricsLabel": "선명도 지수 표시",
+    "torchActive": "LED 조명 켜짐",
+    "screenLightActive": "화면 조명 켜짐",
+    "photoError": "이미지를 열 수 없습니다"
+  },
+  "es": {
+    "name": "Español",
+    "appTitle": "Lupa fija",
+    "pastTitle": "Historial de versiones",
+    "pastCurrent": "Versión actual",
+    "pastHint": "Abre una versión fija en otra pestaña con ajustes independientes o descarga el archivo HTML. La versión actual no cambia.",
+    "openPast": "Abrir",
+    "savePast": "Descargar",
+    "pastAll": "Ver todas las versiones",
+    "pastLoading": "Cargando…",
+    "pastEmpty": "No hay versiones anteriores disponibles.",
+    "pastUnavailable": "Comprueba la conexión y vuelve a abrir el historial.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ayuda",
+    "close": "Cerrar",
+    "installApple": "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir.",
+    "installAndroid": "En Chrome, abre el menú ⋮, elige Instalar o Añadir a la pantalla de inicio y sigue las instrucciones.",
+    "download": "Descargar HTML sin conexión",
+    "browserUpdates": "El navegador busca actualizaciones al abrir la página.",
+    "updates": "Para actualizar la aplicación instalada, pulsa «Buscar e instalar actualizaciones». El cambio se aplicará al volver a abrirla.",
+    "downloadHelp": "Guarda la versión actual como HTML sin conexión. La descarga no actualiza la aplicación instalada. Vuelve a descargar el archivo tras actualizar.",
+    "fixedVersion": "El archivo HTML no se actualiza automáticamente, ni siquiera con conexión. Vuelve a descargarlo para obtener una versión nueva.",
+    "author": "TaiOne suena a Taiwán. Si te gustan estas pequeñas herramientas, espero que también le tomes un poco más de cariño a Taiwán.",
+    "feedback": "Reportar problema / sugerencia / idea",
+    "checkUpdate": "Buscar e instalar actualizaciones",
+    "checking": "Buscando…",
+    "latest": "Ya tienes la última versión.",
+    "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.",
+    "stateReady": "Cámara lista",
+    "stateLive": "Apunta al texto pequeño",
+    "stateAiming": "Mantén firme",
+    "stateSteady": "Eligiendo cuadro nítido",
+    "stateMoving": "Demasiado movimiento",
+    "stateSoft": "Aléjate un poco para enfocar",
+    "stateDark": "Poca luz — activa Luz",
+    "stateFrozen": "Imagen fija",
+    "statePaused": "Cámara en pausa",
+    "stateDenied": "Permiso denegado",
+    "stateNoCam": "Sin cámara disponible",
+    "stateInsecure": "La cámara requiere HTTPS",
+    "statePhoto": "Foto cargada",
+    "cameraPrompt": "Lista para ampliar texto pequeño",
+    "cameraHint": "Todo ocurre en tu dispositivo. Sin guardar en galería ni subir.",
+    "openCamera": "Abrir cámara",
+    "loadPhoto": "Abrir foto",
+    "flipCam": "Cambiar",
+    "stopCam": "Pausa",
+    "filterNatural": "Color",
+    "filterBw": "B/N",
+    "filterYellow": "Ámbar",
+    "rotateLabel": "Girar 90 grados",
+    "autoMode": "Auto",
+    "freeze": "Fijar",
+    "retake": "Vivo",
+    "light": "Luz",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "zoomReset": "Restablecer a 1x",
+    "shareLink": "Copiar enlace",
+    "copied": "Enlace copiado",
+    "copyFailed": "No se pudo copiar",
+    "intro": "Acerca la cámara a envases de medicinas o códigos diminutos. Mantén firme medio segundo y Lupa fija congela automáticamente el fotograma más nítido para ampliarlo y leer con alto contraste.",
+    "privacyNote": "Privacidad total: los fotogramas solo viven en la memoria temporal. No guarda fotos ni sube nada. Funciona sin conexión.",
+    "settingsTitle": "Preferencias de lectura",
+    "sensitivityLabel": "Espera de captura auto",
+    "sensSteady": "Firme (0,7 s)",
+    "sensBalanced": "Estándar (0,5 s)",
+    "sensFast": "Rápido (0,35 s)",
+    "contrastLabel": "Intensidad de contraste",
+    "contrastSoft": "Suave",
+    "contrastStandard": "Estándar",
+    "contrastStrong": "Nítido",
+    "showMetricsLabel": "Mostrar índice de nitidez",
+    "torchActive": "Linterna LED encendida",
+    "screenLightActive": "Luz de pantalla activa",
+    "photoError": "No se pudo abrir la imagen"
+  },
+  "pt": {
+    "name": "Português",
+    "appTitle": "Lupa fixa",
+    "pastTitle": "Histórico de versões",
+    "pastCurrent": "Versão atual",
+    "pastHint": "Abra uma versão fixa em outra aba com configurações separadas ou baixe o arquivo HTML. A versão atual não muda.",
+    "openPast": "Abrir",
+    "savePast": "Baixar",
+    "pastAll": "Ver todas as versões",
+    "pastLoading": "Carregando…",
+    "pastEmpty": "Não há versões anteriores disponíveis.",
+    "pastUnavailable": "Confira a conexão e abra o histórico novamente.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ajuda",
+    "close": "Fechar",
+    "installApple": "No Safari, toque em Compartilhar → Adicionar à Tela de Início → Adicionar.",
+    "installAndroid": "No Chrome, abra o menu ⋮, escolha Instalar ou Adicionar à tela inicial e siga as instruções.",
+    "download": "Baixar HTML para uso offline",
+    "browserUpdates": "O navegador procura atualizações ao abrir a página.",
+    "updates": "Para atualizar o aplicativo instalado, toque em “Verificar e instalar atualizações”. A nova versão será usada na próxima abertura.",
+    "downloadHelp": "Salva a versão atual como HTML offline. O download não atualiza o aplicativo instalado. Baixe o arquivo novamente após atualizar.",
+    "fixedVersion": "O arquivo HTML não se atualiza sozinho, mesmo com internet. Baixe-o novamente para obter uma versão mais recente.",
+    "author": "TaiOne soa como Taiwan. Se você gostar destas pequenas ferramentas, espero que goste um pouquinho mais de Taiwan também.",
+    "feedback": "Relatar problema / sugestão / ideia",
+    "checkUpdate": "Verificar e instalar atualizações",
+    "checking": "Verificando…",
+    "latest": "Você já tem a versão mais recente.",
+    "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente.",
+    "stateReady": "Câmera pronta",
+    "stateLive": "Aponte para letras pequenas",
+    "stateAiming": "Mantenha firme",
+    "stateSteady": "Capturando o mais nítido",
+    "stateMoving": "Tremendo — segure firme",
+    "stateSoft": "Afaste um pouco para focar",
+    "stateDark": "Escuro — ligue a Luz",
+    "stateFrozen": "Imagem fixa",
+    "statePaused": "Câmera pausada",
+    "stateDenied": "Permissão negada",
+    "stateNoCam": "Câmera indisponível",
+    "stateInsecure": "Câmera requer HTTPS",
+    "statePhoto": "Foto carregada",
+    "cameraPrompt": "Pronta para ampliar letras miúdas",
+    "cameraHint": "Processamento local. Não salva na galeria nem envia dados.",
+    "openCamera": "Abrir câmera",
+    "loadPhoto": "Abrir foto",
+    "flipCam": "Trocar",
+    "stopCam": "Pausar",
+    "filterNatural": "Cor",
+    "filterBw": "P/B",
+    "filterYellow": "Âmbar",
+    "rotateLabel": "Girar 90 graus",
+    "autoMode": "Auto",
+    "freeze": "Fixar",
+    "retake": "Vivo",
+    "light": "Luz",
+    "zoomIn": "Ampliar",
+    "zoomOut": "Reduzir",
+    "zoomReset": "Redefinir para 1x",
+    "shareLink": "Copiar link",
+    "copied": "Link copiado",
+    "copyFailed": "Falha ao copiar",
+    "intro": "Aproxime a câmera de bulas, remédios ou chips. Segure firme por meio segundo para congelar automaticamente o quadro mais nítido e ler com zoom e alto contraste.",
+    "privacyNote": "Privacidade total: tudo fica apenas na memória temporária. Nada é salvo na galeria nem enviado. Funciona offline.",
+    "settingsTitle": "Preferências de leitura",
+    "sensitivityLabel": "Tempo para congelar",
+    "sensSteady": "Firme (0,7 s)",
+    "sensBalanced": "Padrão (0,5 s)",
+    "sensFast": "Rápido (0,35 s)",
+    "contrastLabel": "Intensidade do contraste",
+    "contrastSoft": "Suave",
+    "contrastStandard": "Padrão",
+    "contrastStrong": "Nítido",
+    "showMetricsLabel": "Mostrar índice de nitidez",
+    "torchActive": "Lanterna LED ligada",
+    "screenLightActive": "Luz de tela ligada",
+    "photoError": "Não foi possível abrir a imagem"
+  },
+  "fr": {
+    "name": "Français",
+    "appTitle": "Loupe figée",
+    "pastTitle": "Historique des versions",
+    "pastCurrent": "Version actuelle",
+    "pastHint": "Ouvrez une version fixe dans un nouvel onglet avec ses propres réglages ou téléchargez le fichier HTML. La version actuelle reste inchangée.",
+    "openPast": "Ouvrir",
+    "savePast": "Télécharger",
+    "pastAll": "Voir toutes les versions",
+    "pastLoading": "Chargement…",
+    "pastEmpty": "Aucune version antérieure disponible.",
+    "pastUnavailable": "Vérifiez votre connexion et rouvrez l’historique.",
+    "language": "Langue",
+    "auto": "Automatique",
+    "help": "Aide",
+    "close": "Fermer",
+    "installApple": "Dans Safari, touchez Partager → Sur l’écran d’accueil → Ajouter.",
+    "installAndroid": "Dans Chrome, ouvrez le menu ⋮, choisissez Installer ou Ajouter à l’écran d’accueil, puis suivez les instructions.",
+    "download": "Télécharger le fichier HTML hors ligne",
+    "browserUpdates": "Le navigateur recherche les mises à jour à chaque ouverture.",
+    "updates": "Pour mettre à jour l’application installée, choisissez « Rechercher et installer les mises à jour ». La mise à jour prendra effet à la prochaine ouverture.",
+    "downloadHelp": "Enregistre la version actuelle en HTML hors ligne sans mettre à jour l’application installée. Téléchargez à nouveau le fichier après la mise à jour.",
+    "fixedVersion": "Le fichier HTML ne se met jamais à jour automatiquement, même en ligne. Téléchargez-le à nouveau pour obtenir une version plus récente.",
+    "author": "TaiOne se prononce presque comme Taïwan. Si ces petits outils vous plaisent, j’espère qu’ils vous feront aimer Taïwan un peu plus.",
+    "feedback": "Signaler un bug / suggestion / idée",
+    "checkUpdate": "Rechercher et installer les mises à jour",
+    "checking": "Vérification…",
+    "latest": "La version est à jour.",
+    "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez.",
+    "stateReady": "Caméra prête",
+    "stateLive": "Visez le petit texte",
+    "stateAiming": "Restez immobile",
+    "stateSteady": "Sélection de l’image nette",
+    "stateMoving": "Trop de mouvement",
+    "stateSoft": "Reculez un peu pour la mise au point",
+    "stateDark": "Trop sombre — activez Lumière",
+    "stateFrozen": "Image figée",
+    "statePaused": "Caméra en pause",
+    "stateDenied": "Caméra refusée",
+    "stateNoCam": "Aucune caméra",
+    "stateInsecure": "HTTPS requis pour la caméra",
+    "statePhoto": "Photo chargée",
+    "cameraPrompt": "Prête à agrandir les petits textes",
+    "cameraHint": "Calcul local pur. Rien dans la galerie, aucun envoi.",
+    "openCamera": "Ouvrir caméra",
+    "loadPhoto": "Ouvrir photo",
+    "flipCam": "Changer",
+    "stopCam": "Pause",
+    "filterNatural": "Couleur",
+    "filterBw": "N/B",
+    "filterYellow": "Ambre",
+    "rotateLabel": "Pivoter de 90 degrés",
+    "autoMode": "Auto",
+    "freeze": "Figer",
+    "retake": "Direct",
+    "light": "Lumière",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "zoomReset": "Réinitialiser à 1x",
+    "shareLink": "Copier le lien",
+    "copied": "Lien copié",
+    "copyFailed": "Copie impossible",
+    "intro": "Approchez l’objectif des notices ou micro-inscriptions. Tenez bon une demi-seconde : Loupe figée choisit automatiquement l’image la plus nette pour la lire confortablement avec zoom et fort contraste.",
+    "privacyNote": "Vie privée : les images restent uniquement en mémoire temporaire. Aucun enregistrement ni envoi. Fonctionne hors ligne.",
+    "settingsTitle": "Préférences de lecture",
+    "sensitivityLabel": "Stabilité auto",
+    "sensSteady": "Posé (0,7 s)",
+    "sensBalanced": "Standard (0,5 s)",
+    "sensFast": "Rapide (0,35 s)",
+    "contrastLabel": "Force du contraste",
+    "contrastSoft": "Doux",
+    "contrastStandard": "Standard",
+    "contrastStrong": "Net",
+    "showMetricsLabel": "Afficher la netteté",
+    "torchActive": "Torche LED activée",
+    "screenLightActive": "Éclairage écran actif",
+    "photoError": "Impossible d’ouvrir l’image"
+  },
+  "de": {
+    "name": "Deutsch",
+    "appTitle": "Standbild-Lupe",
+    "pastTitle": "Versionsverlauf",
+    "pastCurrent": "Aktuelle Version",
+    "pastHint": "Öffne eine feste Version mit eigenen Einstellungen in einem neuen Tab oder lade die HTML-Datei herunter. Die aktuelle Version bleibt unverändert.",
+    "openPast": "Öffnen",
+    "savePast": "Herunterladen",
+    "pastAll": "Alle Versionen anzeigen",
+    "pastLoading": "Wird geladen…",
+    "pastEmpty": "Keine älteren Versionen verfügbar.",
+    "pastUnavailable": "Prüfe die Internetverbindung und öffne den Versionsverlauf erneut.",
+    "language": "Sprache",
+    "auto": "Automatisch",
+    "help": "Hilfe",
+    "close": "Schließen",
+    "installApple": "In Safari auf Teilen → Zum Home-Bildschirm → Hinzufügen tippen.",
+    "installAndroid": "Öffne in Chrome das Menü ⋮, wähle „Installieren“ oder „Zum Startbildschirm hinzufügen“ und folge den Anweisungen.",
+    "download": "HTML für die Offline-Nutzung laden",
+    "browserUpdates": "Der Browser sucht bei jedem Öffnen nach Updates.",
+    "updates": "Zum Aktualisieren der installierten App „Updates suchen und installieren“ wählen. Die neue Version wird beim nächsten Öffnen aktiv.",
+    "downloadHelp": "Speichert die aktuelle Version als Offline-HTML. Die installierte App bleibt unverändert. Nach einem Update die Datei erneut herunterladen.",
+    "fixedVersion": "Die HTML-Datei wird auch mit Internetverbindung nicht automatisch aktualisiert. Lade sie für eine neuere Version erneut herunter.",
+    "author": "TaiOne klingt wie Taiwan. Wenn dir diese kleinen Helfer gefallen, hoffe ich, dass dir auch Taiwan ein wenig mehr ans Herz wächst.",
+    "feedback": "Problem melden / Vorschlag / Wunsch",
+    "checkUpdate": "Updates suchen und installieren",
+    "checking": "Suche läuft…",
+    "latest": "Die Version ist aktuell.",
+    "updated": "Das Update wird beim nächsten Öffnen wirksam.",
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "stateReady": "Kamera bereit",
+    "stateLive": "Auf Kleindruck richten",
+    "stateAiming": "Ruhig halten",
+    "stateSteady": "Schärfstes Bild wird fixiert",
+    "stateMoving": "Zu unruhig — stillhalten",
+    "stateSoft": "Etwas weiter weg für Fokus",
+    "stateDark": "Zu dunkel — Licht an",
+    "stateFrozen": "Eingefroren",
+    "statePaused": "Kamera pausiert",
+    "stateDenied": "Kamerazugriff verweigert",
+    "stateNoCam": "Keine Kamera gefunden",
+    "stateInsecure": "Kamera benötigt HTTPS",
+    "statePhoto": "Foto geladen",
+    "cameraPrompt": "Kleingedrucktes scharf einfrieren",
+    "cameraHint": "Rein lokal verarbeitet. Kein Speichern, kein Upload.",
+    "openCamera": "Kamera starten",
+    "loadPhoto": "Foto öffnen",
+    "flipCam": "Wechseln",
+    "stopCam": "Pause",
+    "filterNatural": "Farbe",
+    "filterBw": "S/W",
+    "filterYellow": "Gelb",
+    "rotateLabel": "Um 90 Grad drehen",
+    "autoMode": "Auto",
+    "freeze": "Stopp",
+    "retake": "Live",
+    "light": "Licht",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "zoomReset": "Auf 1x zurücksetzen",
+    "shareLink": "Link kopieren",
+    "copied": "Link kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "intro": "Halte die Kamera ruhig über Medikamentenetiketten oder Chip-Aufdrucke. Nach einer halben Sekunde friert die Standbild-Lupe automatisch das schärfste Bild ein — perfekt zum entspannten Zoomen und Lesen.",
+    "privacyNote": "Datenschutz: Alle Bilder bleiben nur kurz im Arbeitsspeicher. Kein Fotoarchiv, kein Upload, 100 % offline nutzbar.",
+    "settingsTitle": "Lese- & Aufnahmeregeln",
+    "sensitivityLabel": "Auto-Einfrierdauer",
+    "sensSteady": "Ruhig (0,7 s)",
+    "sensBalanced": "Standard (0,5 s)",
+    "sensFast": "Schnell (0,35 s)",
+    "contrastLabel": "Kontraststärke",
+    "contrastSoft": "Sanft",
+    "contrastStandard": "Standard",
+    "contrastStrong": "Scharf",
+    "showMetricsLabel": "Schärfewert anzeigen",
+    "torchActive": "LED-Licht ein",
+    "screenLightActive": "Bildschirmlicht ein",
+    "photoError": "Bild konnte nicht geöffnet werden"
+  },
+  "it": {
+    "name": "Italiano",
+    "appTitle": "Lente ferma",
+    "pastTitle": "Cronologia versioni",
+    "pastCurrent": "Versione attuale",
+    "pastHint": "Apri una versione fissa in una nuova scheda con impostazioni separate o scarica il file HTML. La versione attuale non cambia.",
+    "openPast": "Apri",
+    "savePast": "Scarica",
+    "pastAll": "Mostra tutte le versioni",
+    "pastLoading": "Caricamento…",
+    "pastEmpty": "Nessuna versione precedente disponibile.",
+    "pastUnavailable": "Controlla la connessione e riapri la cronologia.",
+    "language": "Lingua",
+    "auto": "Automatica",
+    "help": "Guida",
+    "close": "Chiudi",
+    "installApple": "In Safari tocca Condividi → Aggiungi alla schermata Home → Aggiungi.",
+    "installAndroid": "In Chrome, apri il menu ⋮, scegli Installa o Aggiungi a schermata Home e segui le istruzioni.",
+    "download": "Scarica HTML per l’uso offline",
+    "browserUpdates": "Il browser cerca aggiornamenti a ogni apertura.",
+    "updates": "Per aggiornare l’app installata, seleziona «Cerca e installa aggiornamenti». La nuova versione sarà attiva alla prossima apertura.",
+    "downloadHelp": "Salva la versione attuale come HTML offline senza aggiornare l’app installata. Scarica di nuovo il file dopo l’aggiornamento.",
+    "fixedVersion": "Il file HTML non si aggiorna da solo, nemmeno online. Scaricalo di nuovo per ottenere una versione più recente.",
+    "author": "TaiOne suona come Taiwan. Se questi piccoli strumenti ti piacciono, spero che ti facciano amare un po’ di più anche Taiwan.",
+    "feedback": "Segnala problema / suggerimento / idea",
+    "checkUpdate": "Cerca e installa aggiornamenti",
+    "checking": "Verifica in corso…",
+    "latest": "Hai già la versione più recente.",
+    "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova.",
+    "stateReady": "Fotocamera pronta",
+    "stateLive": "Inquadra il testo piccolo",
+    "stateAiming": "Tieni fermo",
+    "stateSteady": "Blocco fotogramma nitido",
+    "stateMoving": "Troppo movimento",
+    "stateSoft": "Allontana leggermente",
+    "stateDark": "Poco buio — attiva Luce",
+    "stateFrozen": "Bloccato",
+    "statePaused": "In pausa",
+    "stateDenied": "Permesso negato",
+    "stateNoCam": "Nessuna fotocamera",
+    "stateInsecure": "Serve HTTPS per la fotocamera",
+    "statePhoto": "Foto caricata",
+    "cameraPrompt": "Pronta a ingrandire testo piccolo",
+    "cameraHint": "Elaborazione solo locale. Nessun salvataggio né invio.",
+    "openCamera": "Avvia fotocamera",
+    "loadPhoto": "Apri foto",
+    "flipCam": "Cambia",
+    "stopCam": "Pausa",
+    "filterNatural": "Colore",
+    "filterBw": "B/N",
+    "filterYellow": "Ambra",
+    "rotateLabel": "Ruota di 90 gradi",
+    "autoMode": "Auto",
+    "freeze": "Blocca",
+    "retake": "Live",
+    "light": "Luce",
+    "zoomIn": "Ingrandisci",
+    "zoomOut": "Riduci",
+    "zoomReset": "Ripristina a 1x",
+    "shareLink": "Copia link",
+    "copied": "Link copiato",
+    "copyFailed": "Impossibile copiare",
+    "intro": "Avvicina la fotocamera a bugiardini o sigle minuscole. Resta fermo mezzo secondo: Lente ferma blocca il fotogramma più nitido per ingrandirlo e leggerlo con alto contrasto.",
+    "privacyNote": "Privacy totale: tutto resta in memoria temporanea. Nessun salvataggio nella galleria né caricamento online.",
+    "settingsTitle": "Preferenze di lettura",
+    "sensitivityLabel": "Attesa blocco auto",
+    "sensSteady": "Stabile (0,7 s)",
+    "sensBalanced": "Standard (0,5 s)",
+    "sensFast": "Rapido (0,35 s)",
+    "contrastLabel": "Intensità contrasto",
+    "contrastSoft": "Morbido",
+    "contrastStandard": "Standard",
+    "contrastStrong": "Nitido",
+    "showMetricsLabel": "Mostra indice nitidezza",
+    "torchActive": "Luce LED accesa",
+    "screenLightActive": "Luce schermo attiva",
+    "photoError": "Impossibile aprire l’immagine"
+  },
+  "ru": {
+    "name": "Русский",
+    "appTitle": "Стоп-лупа",
+    "pastTitle": "История версий",
+    "pastCurrent": "Текущая версия",
+    "pastHint": "Откройте версию без автообновлений в новой вкладке с отдельными настройками или скачайте HTML-файл. Текущая версия не изменится.",
+    "openPast": "Открыть",
+    "savePast": "Скачать",
+    "pastAll": "Все версии",
+    "pastLoading": "Загрузка…",
+    "pastEmpty": "Нет доступных предыдущих версий.",
+    "pastUnavailable": "Проверьте подключение и снова откройте историю версий.",
+    "language": "Язык",
+    "auto": "Автоматически",
+    "help": "Справка",
+    "close": "Закрыть",
+    "installApple": "В Safari нажмите «Поделиться» → «На экран Домой» → «Добавить».",
+    "installAndroid": "В Chrome откройте меню ⋮, выберите «Установить» или «Добавить на главный экран» и следуйте инструкциям.",
+    "download": "Скачать HTML для работы офлайн",
+    "browserUpdates": "При каждом открытии браузер проверяет обновления.",
+    "updates": "Чтобы обновить установленное приложение, нажмите «Проверить и установить обновления». Новая версия откроется при следующем запуске.",
+    "downloadHelp": "Сохраните текущую версию в автономный HTML-файл. Скачивание не обновляет установленное приложение. После обновления скачайте файл снова.",
+    "fixedVersion": "HTML-файл не обновляется автоматически даже при подключении к интернету. Чтобы получить новую версию, скачайте файл ещё раз.",
+    "author": "TaiOne созвучно слову «Тайвань». Надеюсь, если вам понравятся эти маленькие инструменты, Тайвань тоже станет вам чуточку ближе.",
+    "feedback": "Сообщить о проблеме / идея / пожелание",
+    "checkUpdate": "Проверить и установить обновления",
+    "checking": "Проверка…",
+    "latest": "У вас последняя версия.",
+    "updated": "Новая версия будет доступна при следующем запуске.",
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку.",
+    "stateReady": "Камера готова",
+    "stateLive": "Наведите на мелкий текст",
+    "stateAiming": "Держите ровно",
+    "stateSteady": "Фиксация резкого кадра",
+    "stateMoving": "Сильная дрожь — замрите",
+    "stateSoft": "Чуть отодвиньте для фокуса",
+    "stateDark": "Темно — включите свет",
+    "stateFrozen": "Кадр заморожен",
+    "statePaused": "Пауза",
+    "stateDenied": "Нет доступа к камере",
+    "stateNoCam": "Камера не найдена",
+    "stateInsecure": "Для камеры нужен HTTPS",
+    "statePhoto": "Фото загружено",
+    "cameraPrompt": "Чтение мелкого шрифта",
+    "cameraHint": "Работает только в памяти. Без сохранения и загрузок.",
+    "openCamera": "Включить камеру",
+    "loadPhoto": "Открыть фото",
+    "flipCam": "Камера",
+    "stopCam": "Пауза",
+    "filterNatural": "Цвет",
+    "filterBw": "Ч/Б",
+    "filterYellow": "Янтарь",
+    "rotateLabel": "Повернуть на 90 градусов",
+    "autoMode": "Авто",
+    "freeze": "Стоп",
+    "retake": "Снять",
+    "light": "Свет",
+    "zoomIn": "Увеличить",
+    "zoomOut": "Уменьшить",
+    "zoomReset": "Сбросить до 1x",
+    "shareLink": "Копировать ссылку",
+    "copied": "Ссылка скопирована",
+    "copyFailed": "Не удалось скопировать",
+    "intro": "Поднесите камеру к инструкции лекарства или маркировке. Удерживайте ровно полсекунды — Стоп-лупа выберет самый резкий кадр, чтобы спокойно увеличить и прочитать его с высоким контрастом.",
+    "privacyNote": "Конфиденциальность: кадры остаются только в оперативной памяти. Без галереи, без интернета и без отправок.",
+    "settingsTitle": "Настройки чтения",
+    "sensitivityLabel": "Выдержка автостопа",
+    "sensSteady": "Плавно (0,7 с)",
+    "sensBalanced": "Стандарт (0,5 с)",
+    "sensFast": "Быстро (0,35 с)",
+    "contrastLabel": "Сила контраста",
+    "contrastSoft": "Мягко",
+    "contrastStandard": "Стандарт",
+    "contrastStrong": "Резко",
+    "showMetricsLabel": "Показывать резкость",
+    "torchActive": "Вспышка включена",
+    "screenLightActive": "Подсветка экрана",
+    "photoError": "Не удалось открыть фото"
+  },
+  "tr": {
+    "name": "Türkçe",
+    "appTitle": "Sabit Büyüteç",
+    "pastTitle": "Sürüm geçmişi",
+    "pastCurrent": "Geçerli sürüm",
+    "pastHint": "Ayarları ayrı tutulan sabit bir sürümü yeni sekmede açın veya HTML dosyasını indirin. Geçerli sürüm değişmez.",
+    "openPast": "Aç",
+    "savePast": "İndir",
+    "pastAll": "Tüm sürümleri göster",
+    "pastLoading": "Yükleniyor…",
+    "pastEmpty": "Önceki sürüm yok.",
+    "pastUnavailable": "Bağlantıyı kontrol edip sürüm geçmişini yeniden açın.",
+    "language": "Dil",
+    "auto": "Otomatik",
+    "help": "Yardım",
+    "close": "Kapat",
+    "installApple": "Safari’de Paylaş → Ana Ekrana Ekle → Ekle seçeneklerine dokunun.",
+    "installAndroid": "Chrome’da ⋮ menüsünü açın, Yükle veya Ana ekrana ekle seçeneğine dokunun ve talimatları izleyin.",
+    "download": "Çevrimdışı HTML dosyasını indir",
+    "browserUpdates": "Tarayıcı her açılışta güncellemeleri denetler.",
+    "updates": "Yüklü uygulamayı güncellemek için “Güncellemeleri denetle ve yükle” seçeneğine dokunun. Yeni sürüm bir sonraki açılışta etkinleşir.",
+    "downloadHelp": "Geçerli sürümü çevrimdışı HTML olarak kaydeder. Yüklü uygulama güncellenmez. Güncellemeden sonra dosyayı yeniden indirin.",
+    "fixedVersion": "HTML dosyası internete bağlıyken bile otomatik olarak güncellenmez. Yeni sürüm için dosyayı yeniden indirin.",
+    "author": "TaiOne, Tayvan gibi okunuyor. Umarım bu küçük araçları beğenir ve Tayvan’ı da biraz daha seversiniz.",
+    "feedback": "Sorun bildir / öneri / yeni uygulama isteği",
+    "checkUpdate": "Güncellemeleri denetle ve yükle",
+    "checking": "Kontrol ediliyor…",
+    "latest": "Sürüm güncel.",
+    "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin.",
+    "stateReady": "Kamera hazır",
+    "stateLive": "Küçük yazıya odaklanın",
+    "stateAiming": "Sabit tutun",
+    "stateSteady": "En net kare seçiliyor",
+    "stateMoving": "Çok hareketli — sabit tutun",
+    "stateSoft": "Odak için biraz uzaklaşın",
+    "stateDark": "Karanlık — Işık açın",
+    "stateFrozen": "Kare donduruldu",
+    "statePaused": "Duraklatıldı",
+    "stateDenied": "Kamera izni reddedildi",
+    "stateNoCam": "Kamera bulunamadı",
+    "stateInsecure": "Kamera için HTTPS gerekli",
+    "statePhoto": "Fotoğraf yüklendi",
+    "cameraPrompt": "Küçük yazıları büyütmeye hazır",
+    "cameraHint": "Yalnızca cihazda işlenir. Galeriye kayıt veya yükleme yok.",
+    "openCamera": "Kamerayı aç",
+    "loadPhoto": "Fotoğraf aç",
+    "flipCam": "Değiştir",
+    "stopCam": "Duraklat",
+    "filterNatural": "Renkli",
+    "filterBw": "S/B",
+    "filterYellow": "Sarı",
+    "rotateLabel": "90 derece döndür",
+    "autoMode": "Oto",
+    "freeze": "Dondur",
+    "retake": "Canlı",
+    "light": "Işık",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "zoomReset": "1x sıfırla",
+    "shareLink": "Bağlantıyı kopyala",
+    "copied": "Bağlantı kopyalandı",
+    "copyFailed": "Kopyalanamadı",
+    "intro": "Kamerayı ilaç kutularına veya küçük etiketlere yaklaştırın. Yarım saniye sabit tutun; Sabit Büyüteç en net kareyi otomatik dondurur ve yüksek kontrastla okumanızı sağlar.",
+    "privacyNote": "Gizlilik öncelikli: tüm görüntüler yalnızca geçici bellekte kalır. Kaydedilmez, yüklenmez, çevrimdışı çalışır.",
+    "settingsTitle": "Okuma tercihleri",
+    "sensitivityLabel": "Otomatik bekleme",
+    "sensSteady": "Sabit (0,7 sn)",
+    "sensBalanced": "Standart (0,5 sn)",
+    "sensFast": "Hızlı (0,35 sn)",
+    "contrastLabel": "Kontrast gücü",
+    "contrastSoft": "Yumuşak",
+    "contrastStandard": "Standart",
+    "contrastStrong": "Keskin",
+    "showMetricsLabel": "Netlik puanını göster",
+    "torchActive": "LED ışık açık",
+    "screenLightActive": "Ekran ışığı açık",
+    "photoError": "Görsel açılamadı"
+  },
+  "ar": {
+    "name": "العربية",
+    "appTitle": "مكبر التثبيت",
+    "pastTitle": "سجل الإصدارات",
+    "pastCurrent": "الإصدار الحالي",
+    "pastHint": "افتح إصدارًا ثابتًا بإعدادات مستقلة في علامة تبويب جديدة أو نزّل ملف HTML. لن يتغير الإصدار الحالي.",
+    "openPast": "فتح",
+    "savePast": "تنزيل",
+    "pastAll": "عرض كل الإصدارات",
+    "pastLoading": "جارٍ التحميل…",
+    "pastEmpty": "لا توجد إصدارات سابقة متاحة.",
+    "pastUnavailable": "تحقق من الاتصال بالإنترنت وافتح سجل الإصدارات مجددًا.",
+    "language": "اللغة",
+    "auto": "تلقائي",
+    "help": "المساعدة",
+    "close": "إغلاق",
+    "installApple": "في Safari اختر مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.",
+    "installAndroid": "في Chrome، افتح قائمة ⋮ واختر «تثبيت» أو «إضافة إلى الشاشة الرئيسية»، ثم اتبع التعليمات.",
+    "download": "تنزيل ملف HTML للعمل دون اتصال",
+    "browserUpdates": "يتحقق المتصفح من التحديثات عند كل فتح.",
+    "updates": "لتحديث التطبيق المثبّت، اختر «التحقق من التحديثات وتثبيتها». يسري التحديث عند فتح التطبيق مجددًا.",
+    "downloadHelp": "احفظ الإصدار الحالي كملف HTML للاستخدام دون اتصال. لا يؤدي التنزيل إلى تحديث التطبيق المثبّت. نزّل الملف مجددًا بعد التحديث.",
+    "fixedVersion": "لا يتحدّث ملف HTML تلقائيًا حتى عند الاتصال بالإنترنت. نزّله مرة أخرى للحصول على إصدار أحدث.",
+    "author": "يُشبه نطق TaiOne اسم تايوان. إذا أعجبتك هذه الأدوات الصغيرة، فأتمنى أن تحبّ تايوان أكثر قليلًا أيضًا.",
+    "feedback": "الإبلاغ عن مشكلة / اقتراح / أمنية",
+    "checkUpdate": "التحقق من التحديثات وتثبيتها",
+    "checking": "جارٍ التحقّق…",
+    "latest": "لديك أحدث إصدار.",
+    "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا.",
+    "stateReady": "الكاميرا جاهزة",
+    "stateLive": "وجّه نحو النص الصغير",
+    "stateAiming": "اثبت قليلًا",
+    "stateSteady": "جارٍ التقاط أوضح إطار",
+    "stateMoving": "اهتزاز كبير — اثبت",
+    "stateSoft": "ابتعد قليلًا للتركيز",
+    "stateDark": "الإضاءة ضعيفة — شغّل الضوء",
+    "stateFrozen": "تم التثبيت",
+    "statePaused": "متوقف مؤقتًا",
+    "stateDenied": "تم رفض إذن الكاميرا",
+    "stateNoCam": "لا توجد كاميرا",
+    "stateInsecure": "تتطلب الكاميرا HTTPS",
+    "statePhoto": "تم فتح الصورة",
+    "cameraPrompt": "جاهز لتكبير الخط الصغير",
+    "cameraHint": "معالجة محلية بالكامل. لا حفظ في المعرض ولا رفع.",
+    "openCamera": "تشغيل الكاميرا",
+    "loadPhoto": "فتح صورة",
+    "flipCam": "تبديل",
+    "stopCam": "إيقاف",
+    "filterNatural": "ملوّن",
+    "filterBw": "أبيض/أسود",
+    "filterYellow": "أصفر",
+    "rotateLabel": "تدوير 90 درجة",
+    "autoMode": "تلقائي",
+    "freeze": "تثبيت",
+    "retake": "مباشر",
+    "light": "ضوء",
+    "zoomIn": "تكبير",
+    "zoomOut": "تصغير",
+    "zoomReset": "إعادة إلى 1x",
+    "shareLink": "نسخ الرابط",
+    "copied": "تم نسخ الرابط",
+    "copyFailed": "تعذّر النسخ",
+    "intro": "قرّب الكاميرا من علب الدواء أو الكتابات الدقيقة. اثبت لنصف ثانية ليختار مكبر التثبيت أوضح إطار تلقائيًا، ثم قرّب الشاشة واقرأ بتباين عالٍ.",
+    "privacyNote": "خصوصية كاملة: تبقى اللقطات في الذاكرة المؤقتة فقط. لا تُحفظ ولا تُرفع وتعمل دون اتصال.",
+    "settingsTitle": "تفضيلات القراءة",
+    "sensitivityLabel": "مدة التثبيت التلقائي",
+    "sensSteady": "هادئ (0.7 ث)",
+    "sensBalanced": "متوازن (0.5 ث)",
+    "sensFast": "سريع (0.35 ث)",
+    "contrastLabel": "حدة التباين",
+    "contrastSoft": "ناعم",
+    "contrastStandard": "قياسي",
+    "contrastStrong": "حاد",
+    "showMetricsLabel": "إظهار مؤشر الوضوح",
+    "torchActive": "ضوء الفلاش يعمل",
+    "screenLightActive": "إضاءة الشاشة تعمل",
+    "photoError": "تعذّر فتح الصورة"
+  },
+  "hi": {
+    "name": "हिन्दी",
+    "appTitle": "स्थिर मैग्नीफ़ायर",
+    "pastTitle": "संस्करण इतिहास",
+    "pastCurrent": "मौजूदा संस्करण",
+    "pastHint": "अलग सेटिंग वाला पुराना संस्करण नए टैब में खोलें या HTML फ़ाइल डाउनलोड करें। यह अपने आप अपडेट नहीं होगा और मौजूदा संस्करण नहीं बदलेगा।",
+    "openPast": "खोलें",
+    "savePast": "डाउनलोड करें",
+    "pastAll": "सभी संस्करण दिखाएँ",
+    "pastLoading": "लोड हो रहा है…",
+    "pastEmpty": "कोई पुराना संस्करण उपलब्ध नहीं है।",
+    "pastUnavailable": "इंटरनेट कनेक्शन जाँचें और इतिहास फिर से खोलें।",
+    "language": "भाषा",
+    "auto": "स्वचालित",
+    "help": "सहायता",
+    "close": "बंद करें",
+    "installApple": "Safari में शेयर करें → होम स्क्रीन पर जोड़ें → जोड़ें पर टैप करें।",
+    "installAndroid": "Chrome में ⋮ मेन्यू खोलें, इंस्टॉल करें या होम स्क्रीन पर जोड़ें चुनें और निर्देशों का पालन करें।",
+    "download": "ऑफ़लाइन इस्तेमाल के लिए HTML डाउनलोड करें",
+    "browserUpdates": "ब्राउज़र हर बार खोलने पर अपडेट जाँचता है।",
+    "updates": "इंस्टॉल किए गए ऐप को अपडेट करने के लिए “अपडेट देखें और इंस्टॉल करें” चुनें। अगली बार खोलने पर नया संस्करण चलेगा।",
+    "downloadHelp": "मौजूदा संस्करण को ऑफ़लाइन HTML फ़ाइल में सहेजें। डाउनलोड से इंस्टॉल किया गया ऐप अपडेट नहीं होगा। अपडेट के बाद फ़ाइल फिर डाउनलोड करें।",
+    "fixedVersion": "इंटरनेट से जुड़े होने पर भी HTML फ़ाइल अपने आप अपडेट नहीं होती। नए संस्करण के लिए इसे दोबारा डाउनलोड करें।",
+    "author": "TaiOne सुनने में ताइवान जैसा लगता है। उम्मीद है कि अगर आपको ये छोटे-छोटे टूल पसंद आएँ, तो ताइवान भी थोड़ा और प्यारा लगेगा।",
+    "feedback": "समस्या रिपोर्ट / सुझाव / नए ऐप का अनुरोध",
+    "checkUpdate": "अपडेट देखें और इंस्टॉल करें",
+    "checking": "जाँच जारी है…",
+    "latest": "आपके पास नवीनतम संस्करण है।",
+    "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।",
+    "stateReady": "कैमरा तैयार",
+    "stateLive": "छोटे अक्षर दिखाएँ",
+    "stateAiming": "स्थिर रखें",
+    "stateSteady": "सबसे स्पष्ट फ़्रेम चुना जा रहा है",
+    "stateMoving": "बहुत हिल रहा है — रुकें",
+    "stateSoft": "फ़ोकस के लिए थोड़ा दूर करें",
+    "stateDark": "अँधेरा है — लाइट जलाएँ",
+    "stateFrozen": "फ़्रेम स्थिर",
+    "statePaused": "रुका हुआ",
+    "stateDenied": "कैमरा अनुमति नहीं मिली",
+    "stateNoCam": "कैमरा नहीं मिला",
+    "stateInsecure": "कैमरे के लिए HTTPS चाहिए",
+    "statePhoto": "फ़ोटो खुली",
+    "cameraPrompt": "छोटा टेक्स्ट बड़ा करके पढ़ें",
+    "cameraHint": "पूरी तरह डिवाइस पर। गैलरी सेव या अपलोड नहीं।",
+    "openCamera": "कैमरा शुरू करें",
+    "loadPhoto": "फ़ोटो खोलें",
+    "flipCam": "बदलें",
+    "stopCam": "रोकें",
+    "filterNatural": "रंगीन",
+    "filterBw": "श्वेत-श्याम",
+    "filterYellow": "पीला",
+    "rotateLabel": "90 डिग्री घुमाएँ",
+    "autoMode": "ऑटो",
+    "freeze": "स्थिर",
+    "retake": "लाइव",
+    "light": "लाइट",
+    "zoomIn": "ज़ूम इन",
+    "zoomOut": "ज़ूम आउट",
+    "zoomReset": "1x पर वापस",
+    "shareLink": "लिंक कॉपी करें",
+    "copied": "लिंक कॉपी हुआ",
+    "copyFailed": "कॉपी नहीं हो सका",
+    "intro": "दवा के पैकेट या बारीक लिखावट के पास कैमरा लाएँ। आधा सेकंड स्थिर रखते ही यह सबसे स्पष्ट फ़्रेम रोक देता है ताकि आप आराम से ज़ूम और उच्च कंट्रास्ट में पढ़ सकें।",
+    "privacyNote": "गोपनीयता: फ़्रेम केवल मेमोरी में रहते हैं। न सेव होते हैं, न अपलोड, और ऑफ़लाइन चलते हैं।",
+    "settingsTitle": "पढ़ने की पसंद",
+    "sensitivityLabel": "ऑटो-स्थिर समय",
+    "sensSteady": "धीमा (0.7s)",
+    "sensBalanced": "मानक (0.5s)",
+    "sensFast": "तेज़ (0.35s)",
+    "contrastLabel": "कंट्रास्ट स्तर",
+    "contrastSoft": "हल्का",
+    "contrastStandard": "मानक",
+    "contrastStrong": "तीक्ष्ण",
+    "showMetricsLabel": "शार्पनेस मान दिखाएँ",
+    "torchActive": "LED लाइट चालू",
+    "screenLightActive": "स्क्रीन लाइट चालू",
+    "photoError": "फ़ोटो नहीं खुल सकी"
+  },
+  "bn": {
+    "name": "বাংলা",
+    "appTitle": "স্থির ম্যাগনিফায়ার",
+    "pastTitle": "সংস্করণের ইতিহাস",
+    "pastCurrent": "বর্তমান সংস্করণ",
+    "pastHint": "আলাদা সেটিংসসহ পুরোনো সংস্করণ নতুন ট্যাবে খুলুন বা HTML ফাইল ডাউনলোড করুন। এটি নিজে থেকে আপডেট হবে না এবং বর্তমান সংস্করণ বদলাবে না।",
+    "openPast": "খুলুন",
+    "savePast": "ডাউনলোড",
+    "pastAll": "সব সংস্করণ দেখুন",
+    "pastLoading": "লোড হচ্ছে…",
+    "pastEmpty": "কোনো পুরোনো সংস্করণ নেই।",
+    "pastUnavailable": "ইন্টারনেট সংযোগ দেখে আবার ইতিহাস খুলুন।",
+    "language": "ভাষা",
+    "auto": "স্বয়ংক্রিয়",
+    "help": "সহায়তা",
+    "close": "বন্ধ করুন",
+    "installApple": "Safari-তে শেয়ার → হোম স্ক্রিনে যোগ করুন → যোগ করুন চাপুন।",
+    "installAndroid": "Chrome-এ ⋮ মেনু খুলুন, ইনস্টল করুন বা হোম স্ক্রিনে যোগ করুন বেছে নিন এবং নির্দেশনা অনুসরণ করুন।",
+    "download": "অফলাইনে ব্যবহারের জন্য HTML ডাউনলোড করুন",
+    "browserUpdates": "ব্রাউজার প্রতিবার খোলার সময় আপডেট খোঁজে।",
+    "updates": "ইনস্টল করা অ্যাপ আপডেট করতে “আপডেট খুঁজুন ও ইনস্টল করুন” বেছে নিন। পরের বার খুললে নতুন সংস্করণ চালু হবে।",
+    "downloadHelp": "বর্তমান সংস্করণ অফলাইন HTML ফাইল হিসেবে রাখুন। ডাউনলোড করলে ইনস্টল করা অ্যাপ আপডেট হয় না। আপডেটের পর আবার ডাউনলোড করুন।",
+    "fixedVersion": "ইন্টারনেট সংযোগ থাকলেও HTML ফাইল নিজে থেকে আপডেট হয় না। নতুন সংস্করণের জন্য আবার ডাউনলোড করুন।",
+    "author": "TaiOne নামটি শুনতে তাইওয়ানের মতো। আশা করি এই ছোট ছোট টুলগুলো আপনার ভালো লাগলে তাইওয়ানকেও আরেকটু বেশি ভালো লাগবে।",
+    "feedback": "সমস্যা জানান / পরামর্শ / নতুন অ্যাপের অনুরোধ",
+    "checkUpdate": "আপডেট খুঁজুন ও ইনস্টল করুন",
+    "checking": "যাচাই চলছে…",
+    "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
+    "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
+    "stateReady": "ক্যামেরা প্রস্তুত",
+    "stateLive": "ছোট লেখায় ধরুন",
+    "stateAiming": "স্থির রাখুন",
+    "stateSteady": "সবচেয়ে স্পষ্ট ফ্রেম ধরা হচ্ছে",
+    "stateMoving": "হাত নড়ছে — স্থির করুন",
+    "stateSoft": "ফোকাসের জন্য একটু দূরে নিন",
+    "stateDark": "অন্ধকার — আলো জ্বালান",
+    "stateFrozen": "স্থির করা হয়েছে",
+    "statePaused": "বিরতি",
+    "stateDenied": "ক্যামেরার অনুমতি নেই",
+    "stateNoCam": "ক্যামেরা পাওয়া যায়নি",
+    "stateInsecure": "ক্যামেরার জন্য HTTPS প্রয়োজন",
+    "statePhoto": "ছবি খোলা হয়েছে",
+    "cameraPrompt": "ছোট লেখা বড় করে পড়ুন",
+    "cameraHint": "সম্পূর্ণ ডিভাইসেই প্রসেস হয়। কোনো আপলোড নেই।",
+    "openCamera": "ক্যামেরা চালু করুন",
+    "loadPhoto": "ছবি খুলুন",
+    "flipCam": "বদলান",
+    "stopCam": "থামুন",
+    "filterNatural": "রঙিন",
+    "filterBw": "সাদা-কালো",
+    "filterYellow": "হলুদ",
+    "rotateLabel": "৯০ ডিগ্রি ঘোরান",
+    "autoMode": "অটো",
+    "freeze": "স্থির",
+    "retake": "লাইভ",
+    "light": "আলো",
+    "zoomIn": "বড় করুন",
+    "zoomOut": "ছোট করুন",
+    "zoomReset": "1x এ ফিরুন",
+    "shareLink": "লিংক কপি করুন",
+    "copied": "লিংক কপি হয়েছে",
+    "copyFailed": "কপি করা যায়নি",
+    "intro": "ওষুধের প্যাকেট বা সূক্ষ্ম লেখার কাছে ক্যামেরা ধরে আধ সেকেন্ড স্থির রাখলে এটি সবচেয়ে স্পষ্ট ফ্রেম আটকে দেয়, যাতে আরামে জুম ও হাই-কন্ট্রাস্টে পড়তে পারেন।",
+    "privacyNote": "গোপনীয়তা: সব ছবি কেবল মেমোরিতে থাকে। গ্যালারিতে সেভ বা আপলোড হয় না এবং অফলাইনে চলে।",
+    "settingsTitle": "পড়ার পছন্দসমূহ",
+    "sensitivityLabel": "অটো-স্থির সময়",
+    "sensSteady": "স্থির (0.7s)",
+    "sensBalanced": "মানক (0.5s)",
+    "sensFast": "দ্রুত (0.35s)",
+    "contrastLabel": "কন্ট্রাস্ট মাত্রা",
+    "contrastSoft": "নরম",
+    "contrastStandard": "মানক",
+    "contrastStrong": "তীক্ষ্ণ",
+    "showMetricsLabel": "শার্পনেস মান দেখান",
+    "torchActive": "LED আলো চালু",
+    "screenLightActive": "স্ক্রিন আলো চালু",
+    "photoError": "ছবি খোলা যায়নি"
+  },
+  "id": {
+    "name": "Bahasa Indonesia",
+    "appTitle": "Kaca Pembesar Stabil",
+    "pastTitle": "Riwayat versi",
+    "pastCurrent": "Versi saat ini",
+    "pastHint": "Buka versi tetap di tab baru dengan pengaturan terpisah atau unduh file HTML. Versi saat ini tidak berubah.",
+    "openPast": "Buka",
+    "savePast": "Unduh",
+    "pastAll": "Tampilkan semua versi",
+    "pastLoading": "Memuat…",
+    "pastEmpty": "Belum ada versi sebelumnya.",
+    "pastUnavailable": "Periksa koneksi internet dan buka kembali riwayat versi.",
+    "language": "Bahasa",
+    "auto": "Otomatis",
+    "help": "Bantuan",
+    "close": "Tutup",
+    "installApple": "Di Safari, ketuk Bagikan → Tambah ke Layar Utama → Tambah.",
+    "installAndroid": "Di Chrome, buka menu ⋮, pilih Instal atau Tambahkan ke layar utama, lalu ikuti petunjuknya.",
+    "download": "Unduh HTML untuk penggunaan offline",
+    "browserUpdates": "Browser memeriksa pembaruan setiap kali dibuka.",
+    "updates": "Untuk memperbarui aplikasi terinstal, pilih “Periksa dan instal pembaruan”. Versi baru berlaku saat aplikasi dibuka kembali.",
+    "downloadHelp": "Simpan versi saat ini sebagai HTML luring. Unduhan tidak memperbarui aplikasi terinstal. Unduh kembali setelah memperbarui aplikasi.",
+    "fixedVersion": "File HTML tidak diperbarui otomatis meskipun terhubung ke internet. Unduh lagi untuk mendapatkan versi yang lebih baru.",
+    "author": "TaiOne terdengar seperti Taiwan. Jika Anda menyukai alat-alat kecil ini, semoga Anda juga makin menyukai Taiwan.",
+    "feedback": "Laporkan masalah / saran / ide aplikasi",
+    "checkUpdate": "Periksa dan instal pembaruan",
+    "checking": "Memeriksa…",
+    "latest": "Versi sudah terbaru.",
+    "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi.",
+    "stateReady": "Kamera siap",
+    "stateLive": "Arahkan ke teks kecil",
+    "stateAiming": "Tahan stabil",
+    "stateSteady": "Memilih bingkai paling tajam",
+    "stateMoving": "Goyang — tahan diam",
+    "stateSoft": "Jauhkan sedikit agar fokus",
+    "stateDark": "Kurang cahaya — nyalakan Lampu",
+    "stateFrozen": "Bingkai dibekukan",
+    "statePaused": "Kamera dijeda",
+    "stateDenied": "Izin kamera ditolak",
+    "stateNoCam": "Kamera tidak ditemukan",
+    "stateInsecure": "Kamera butuh HTTPS",
+    "statePhoto": "Foto dimuat",
+    "cameraPrompt": "Siap memperbesar tulisan kecil",
+    "cameraHint": "Proses lokal di perangkat. Tanpa simpan galeri atau unggahan.",
+    "openCamera": "Mulai kamera",
+    "loadPhoto": "Buka foto",
+    "flipCam": "Ganti",
+    "stopCam": "Jeda",
+    "filterNatural": "Warna",
+    "filterBw": "H/P",
+    "filterYellow": "Kuning",
+    "rotateLabel": "Putar 90 derajat",
+    "autoMode": "Otomatis",
+    "freeze": "Bekukan",
+    "retake": "Langsung",
+    "light": "Lampu",
+    "zoomIn": "Perbesar",
+    "zoomOut": "Perkecil",
+    "zoomReset": "Atur ulang ke 1x",
+    "shareLink": "Salin tautan",
+    "copied": "Tautan disalin",
+    "copyFailed": "Gagal menyalin",
+    "intro": "Dekatkan kamera ke label obat atau teks mungil. Tahan setengah detik dan Kaca Pembesar Stabil otomatis memilih bingkai paling tajam untuk diperbesar dengan kontras tinggi.",
+    "privacyNote": "Privasi aman: semua gambar hanya ada sementara di memori. Tidak disimpan, tidak diunggah, bekerja offline.",
+    "settingsTitle": "Preferensi baca",
+    "sensitivityLabel": "Tahan beku otomatis",
+    "sensSteady": "Mantap (0,7 dtk)",
+    "sensBalanced": "Standar (0,5 dtk)",
+    "sensFast": "Cepat (0,35 dtk)",
+    "contrastLabel": "Kekuatan kontras",
+    "contrastSoft": "Halus",
+    "contrastStandard": "Standar",
+    "contrastStrong": "Tajam",
+    "showMetricsLabel": "Tampilkan skor ketajaman",
+    "torchActive": "Lampu LED aktif",
+    "screenLightActive": "Cahaya layar aktif",
+    "photoError": "Gambar tidak bisa dibuka"
+  },
+  "vi": {
+    "name": "Tiếng Việt",
+    "appTitle": "Kính lúp giữ hình",
+    "pastTitle": "Lịch sử phiên bản",
+    "pastCurrent": "Phiên bản hiện tại",
+    "pastHint": "Mở phiên bản cố định trong thẻ mới với cài đặt riêng hoặc tải tệp HTML. Phiên bản hiện tại không thay đổi.",
+    "openPast": "Mở",
+    "savePast": "Tải xuống",
+    "pastAll": "Hiện tất cả phiên bản",
+    "pastLoading": "Đang tải…",
+    "pastEmpty": "Chưa có phiên bản cũ.",
+    "pastUnavailable": "Kiểm tra kết nối rồi mở lại lịch sử phiên bản.",
+    "language": "Ngôn ngữ",
+    "auto": "Tự động",
+    "help": "Hướng dẫn",
+    "close": "Đóng",
+    "installApple": "Trong Safari, chạm Chia sẻ → Thêm vào MH chính → Thêm.",
+    "installAndroid": "Trong Chrome, mở trình đơn ⋮, chọn Cài đặt hoặc Thêm vào màn hình chính rồi làm theo hướng dẫn.",
+    "download": "Tải tệp HTML dùng ngoại tuyến",
+    "browserUpdates": "Trình duyệt kiểm tra cập nhật mỗi khi mở.",
+    "updates": "Để cập nhật ứng dụng đã cài, chọn “Kiểm tra và cài đặt bản cập nhật”. Phiên bản mới có hiệu lực vào lần mở tiếp theo.",
+    "downloadHelp": "Lưu phiên bản hiện tại dưới dạng HTML ngoại tuyến. Việc tải xuống không cập nhật ứng dụng đã cài. Hãy tải lại tệp sau khi cập nhật.",
+    "fixedVersion": "Tệp HTML không tự cập nhật ngay cả khi có mạng. Hãy tải lại để dùng phiên bản mới hơn.",
+    "author": "TaiOne nghe gần giống Taiwan, tên tiếng Anh của Đài Loan. Nếu bạn thích những công cụ nhỏ này, hy vọng bạn cũng sẽ yêu Đài Loan thêm một chút.",
+    "feedback": "Báo lỗi / góp ý / đề xuất ứng dụng",
+    "checkUpdate": "Kiểm tra và cài đặt bản cập nhật",
+    "checking": "Đang kiểm tra…",
+    "latest": "Bạn đang dùng phiên bản mới nhất.",
+    "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại.",
+    "stateReady": "Máy ảnh sẵn sàng",
+    "stateLive": "Hướng vào chữ nhỏ",
+    "stateAiming": "Giữ yên tay",
+    "stateSteady": "Đang chốt khung nét nhất",
+    "stateMoving": "Rung tay — giữ yên",
+    "stateSoft": "Đưa ra xa một chút để lấy nét",
+    "stateDark": "Thiếu sáng — bật Đèn",
+    "stateFrozen": "Đã giữ hình",
+    "statePaused": "Đã tạm dừng",
+    "stateDenied": "Bị từ chối quyền máy ảnh",
+    "stateNoCam": "Không tìm thấy máy ảnh",
+    "stateInsecure": "Cần HTTPS để mở máy ảnh",
+    "statePhoto": "Đã mở ảnh",
+    "cameraPrompt": "Sẵn sàng phóng to chữ nhỏ",
+    "cameraHint": "Xử lý ngay trên máy. Không lưu thư viện, không tải lên.",
+    "openCamera": "Mở máy ảnh",
+    "loadPhoto": "Mở ảnh",
+    "flipCam": "Đổi",
+    "stopCam": "Dừng",
+    "filterNatural": "Màu",
+    "filterBw": "Đen/Trắng",
+    "filterYellow": "Vàng",
+    "rotateLabel": "Xoay 90 độ",
+    "autoMode": "Tự động",
+    "freeze": "Giữ",
+    "retake": "Trực tiếp",
+    "light": "Đèn",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "zoomReset": "Đặt lại 1x",
+    "shareLink": "Sao chép liên kết",
+    "copied": "Đã sao chép",
+    "copyFailed": "Không thể sao chép",
+    "intro": "Đưa máy lại gần nhãn thuốc hoặc chữ nhỏ li ti. Giữ yên nửa giây để Kính lúp giữ hình tự chọn khung nét nhất rồi phóng to đọc với độ tương phản cao.",
+    "privacyNote": "Riêng tư tuyệt đối: hình ảnh chỉ nằm tạm trong bộ nhớ. Không lưu, không tải lên, dùng ngoại tuyến.",
+    "settingsTitle": "Tùy chọn đọc",
+    "sensitivityLabel": "Thời gian giữ yên",
+    "sensSteady": "Chậm chắc (0,7s)",
+    "sensBalanced": "Chuẩn (0,5s)",
+    "sensFast": "Nhanh (0,35s)",
+    "contrastLabel": "Độ tương phản",
+    "contrastSoft": "Nhẹ",
+    "contrastStandard": "Chuẩn",
+    "contrastStrong": "Rõ nét",
+    "showMetricsLabel": "Hiện chỉ số nét",
+    "torchActive": "Đèn LED đang bật",
+    "screenLightActive": "Đèn màn hình đang bật",
+    "photoError": "Không thể mở ảnh"
+  },
+  "th": {
+    "name": "ไทย",
+    "appTitle": "แว่นขยายหยุดภาพ",
+    "pastTitle": "ประวัติเวอร์ชัน",
+    "pastCurrent": "เวอร์ชันปัจจุบัน",
+    "pastHint": "เปิดเวอร์ชันเก่าที่ไม่อัปเดตอัตโนมัติในแท็บใหม่โดยแยกการตั้งค่า หรือดาวน์โหลดไฟล์ HTML เวอร์ชันปัจจุบันจะไม่เปลี่ยนแปลง",
+    "openPast": "เปิด",
+    "savePast": "ดาวน์โหลด",
+    "pastAll": "แสดงทุกเวอร์ชัน",
+    "pastLoading": "กำลังโหลด…",
+    "pastEmpty": "ไม่มีเวอร์ชันเก่าให้ใช้",
+    "pastUnavailable": "ตรวจสอบการเชื่อมต่อแล้วเปิดประวัติเวอร์ชันอีกครั้ง",
+    "language": "ภาษา",
+    "auto": "อัตโนมัติ",
+    "help": "วิธีใช้",
+    "close": "ปิด",
+    "installApple": "ใน Safari แตะแชร์ → เพิ่มไปยังหน้าจอโฮม → เพิ่ม",
+    "installAndroid": "ใน Chrome ให้เปิดเมนู ⋮ เลือกติดตั้งหรือเพิ่มลงในหน้าจอหลัก แล้วทำตามคำแนะนำ",
+    "download": "ดาวน์โหลด HTML สำหรับใช้ออฟไลน์",
+    "browserUpdates": "เบราว์เซอร์จะตรวจสอบการอัปเดตทุกครั้งที่เปิด",
+    "updates": "หากต้องการอัปเดตแอปที่ติดตั้ง ให้เลือก “ตรวจสอบและติดตั้งการอัปเดต” เวอร์ชันใหม่จะมีผลเมื่อเปิดครั้งถัดไป",
+    "downloadHelp": "บันทึกเวอร์ชันปัจจุบันเป็นไฟล์ HTML ออฟไลน์ การดาวน์โหลดจะไม่อัปเดตแอปที่ติดตั้ง โปรดดาวน์โหลดไฟล์อีกครั้งหลังอัปเดต",
+    "fixedVersion": "ไฟล์ HTML จะไม่อัปเดตอัตโนมัติแม้จะเชื่อมต่ออินเทอร์เน็ต หากต้องการเวอร์ชันใหม่ ให้ดาวน์โหลดอีกครั้ง",
+    "author": "TaiOne ออกเสียงคล้ายกับคำว่าไต้หวัน ถ้าคุณชอบเครื่องมือเล็ก ๆ เหล่านี้ ก็หวังว่าคุณจะชอบไต้หวันมากขึ้นอีกนิดด้วย",
+    "feedback": "แจ้งปัญหา / ข้อเสนอแนะ / ขอแอปใหม่",
+    "checkUpdate": "ตรวจสอบและติดตั้งการอัปเดต",
+    "checking": "กำลังตรวจสอบ…",
+    "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
+    "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+    "stateReady": "กล้องพร้อม",
+    "stateLive": "ส่องตัวอักษรเล็ก",
+    "stateAiming": "ถือนิ่ง ๆ",
+    "stateSteady": "กำลังจับภาพที่คมที่สุด",
+    "stateMoving": "สั่นเกินไป — ถือนิ่ง",
+    "stateSoft": "ถอยออกเล็กน้อยเพื่อโฟกัส",
+    "stateDark": "มืดเกินไป — เปิดไฟ",
+    "stateFrozen": "หยุดภาพแล้ว",
+    "statePaused": "หยุดชั่วคราว",
+    "stateDenied": "ไม่ได้รับอนุญาตใช้กล้อง",
+    "stateNoCam": "ไม่พบกล้อง",
+    "stateInsecure": "ต้องใช้ HTTPS สำหรับกล้อง",
+    "statePhoto": "โหลดรูปแล้ว",
+    "cameraPrompt": "พร้อมขยายตัวอักษรเล็ก",
+    "cameraHint": "ประมวลผลบนเครื่องเท่านั้น ไม่บันทึกลงอัลบั้ม ไม่อัปโหลด",
+    "openCamera": "เปิดกล้อง",
+    "loadPhoto": "เปิดรูป",
+    "flipCam": "สลับ",
+    "stopCam": "พัก",
+    "filterNatural": "สีจริง",
+    "filterBw": "ขาว/ดำ",
+    "filterYellow": "เหลือง",
+    "rotateLabel": "หมุน 90 องศา",
+    "autoMode": "อัตโนมัติ",
+    "freeze": "หยุด",
+    "retake": "สด",
+    "light": "ไฟ",
+    "zoomIn": "ขยาย",
+    "zoomOut": "ย่อ",
+    "zoomReset": "รีเซ็ตเป็น 1x",
+    "shareLink": "คัดลอกลิงก์",
+    "copied": "คัดลอกแล้ว",
+    "copyFailed": "คัดลอกไม่สำเร็จ",
+    "intro": "จ่อกล้องใกล้ซองยาหรือตัวอักษรเล็ก แล้วถือนิ่งครึ่งวินาที แว่นขยายหยุดภาพจะเลือกเฟรมที่คมที่สุดให้อัตโนมัติ จากนั้นดึงมาอ่านในระยะที่สบายตาพร้อมโหมดคอนทราสต์สูง",
+    "privacyNote": "ความเป็นส่วนตัว: ภาพอยู่แค่ในหน่วยความจำชั่วคราว ไม่บันทึก ไม่อัปโหลด ใช้งานออฟไลน์ได้",
+    "settingsTitle": "การตั้งค่าการอ่าน",
+    "sensitivityLabel": "เวลาหยุดอัตโนมัติ",
+    "sensSteady": "นิ่งมาก (0.7วิ)",
+    "sensBalanced": "มาตรฐาน (0.5วิ)",
+    "sensFast": "เร็ว (0.35วิ)",
+    "contrastLabel": "ระดับคอนทราสต์",
+    "contrastSoft": "นุ่มนวล",
+    "contrastStandard": "มาตรฐาน",
+    "contrastStrong": "คมชัด",
+    "showMetricsLabel": "แสดงค่าความคม",
+    "torchActive": "เปิดไฟ LED แล้ว",
+    "screenLightActive": "เปิดไฟหน้าจอแล้ว",
+    "photoError": "เปิดรูปภาพไม่สำเร็จ"
+  }
+};
+
+function matchLanguage(tag) {
+  if (!tag) return;
+  const [base, ...parts] = tag.toLowerCase().replaceAll('_', '-').split('-');
+  if (base === 'zh') {
+    if (parts.includes('hant')) return 'zh-TW';
+    if (parts.includes('hans')) return 'zh-CN';
+    return parts.some(part => ['tw', 'hk', 'mo'].includes(part)) ? 'zh-TW' : 'zh-CN';
+  }
+  if (Object.hasOwn(messages, base)) return base;
+}
+
+function detectLanguage(preferences, language) {
+  const primary = preferences?.[0] || language;
+  return matchLanguage(primary) || 'en';
+}
+
+if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, detectLanguage };
+</script>
+<script>
+'use strict';
+
+// Pure optical math core for Freeze Glass:
+// 1. Grayscale conversion, discrete 4-neighbor Laplacian variance sharpness, and frame MAD motion.
+// 2. Stability hold state machine (picks sharpest frame from rolling candidate window).
+// 3. Integral-image adaptive high-contrast reading filters (white-paper black ink & black-bg yellow ink).
+(function (root) {
+  const SENSITIVITY_PRESETS = Object.freeze({
+    steady: { holdMs: 700, motionMax: 5.5, minSharpness: 45 },
+    balanced: { holdMs: 500, motionMax: 8.0, minSharpness: 32 },
+    fast: { holdMs: 350, motionMax: 11.5, minSharpness: 24 }
+  });
+
+  const FILTER_STRENGTHS = Object.freeze({
+    soft: { threshold: 0.09, band: 26, contrast: 1.45 },
+    standard: { threshold: 0.12, band: 16, contrast: 1.85 },
+    strong: { threshold: 0.16, band: 9, contrast: 2.2 }
+  });
+
+  /**
+   * Compute grayscale buffer, Laplacian variance sharpness, mean luminance, and MAD motion.
+   * @param {Uint8ClampedArray|Uint8Array} rgba
+   * @param {number} width
+   * @param {number} height
+   * @param {Uint8Array|null} prevGray
+   * @param {Uint8Array|null} outGray Optional reusable buffer of length width * height.
+   */
+  function analyzeFrame(rgba, width, height, prevGray, outGray) {
+    const total = width * height;
+    const gray = outGray && outGray.length === total ? outGray : new Uint8Array(total);
+    let lumaSum = 0;
+    let motionSum = 0;
+    const hasPrev = prevGray && prevGray.length === total;
+
+    for (let i = 0, p = 0; i < total; i++, p += 4) {
+      // Fast integer Rec.601 luminance approximation
+      const y = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+      gray[i] = y;
+      lumaSum += y;
+      if (hasPrev) {
+        const diff = y - prevGray[i];
+        motionSum += diff < 0 ? -diff : diff;
+      }
+    }
+
+    // Discrete 4-neighbor Laplacian variance inside 1px border
+    let lapSum = 0;
+    let lapSqSum = 0;
+    let count = 0;
+    for (let r = 1; r < height - 1; r++) {
+      const row = r * width;
+      for (let c = 1; c < width - 1; c++) {
+        const idx = row + c;
+        const lap = (gray[idx] << 2) - gray[idx - 1] - gray[idx + 1] - gray[idx - width] - gray[idx + width];
+        lapSum += lap;
+        lapSqSum += lap * lap;
+        count++;
+      }
+    }
+
+    let sharpness = 0;
+    if (count > 0) {
+      const mean = lapSum / count;
+      const variance = lapSqSum / count - mean * mean;
+      sharpness = variance > 0 ? variance : 0;
+    }
+
+    const meanLuma = total > 0 ? lumaSum / total : 0;
+    const motion = hasPrev && total > 0 ? motionSum / total : 255;
+
+    return { gray, sharpness, motion, meanLuma };
+  }
+
+  /**
+   * Create a pure stability tracker that waits until motion stays low and focus is sharp
+   * for preset.holdMs, returning whether to trigger auto-freeze and the best candidate index.
+   */
+  function createStabilityTracker(presetKey) {
+    let preset = SENSITIVITY_PRESETS[presetKey] || SENSITIVITY_PRESETS.balanced;
+    let stableSince = null;
+    let armAt = 0;
+    let bestSharpness = 0;
+    let bestSlot = -1;
+    let lastProgress = 0;
+    let lastMotion = 0;
+    let lastSharpness = 0;
+
+    return {
+      setPreset(key) {
+        preset = SENSITIVITY_PRESETS[key] || SENSITIVITY_PRESETS.balanced;
+      },
+      getPreset() {
+        return preset;
+      },
+      reset(now, cooldownMs) {
+        stableSince = null;
+        armAt = (now || 0) + (cooldownMs || 0);
+        bestSharpness = 0;
+        bestSlot = -1;
+        lastProgress = 0;
+        lastMotion = 0;
+        lastSharpness = 0;
+      },
+      step(metrics, now, slotIndex) {
+        lastMotion = metrics.motion;
+        lastSharpness = metrics.sharpness;
+
+        if (now < armAt) {
+          return { state: 'cooldown', progress: 0, shouldFreeze: false, bestSlot: -1, bestSharpness: 0 };
+        }
+
+        const tooDark = metrics.meanLuma < 14;
+        const steady = !tooDark && metrics.motion <= preset.motionMax;
+        const sharpEnough = metrics.sharpness >= preset.minSharpness;
+
+        if (steady && sharpEnough) {
+          if (stableSince === null) {
+            stableSince = now;
+            bestSharpness = metrics.sharpness;
+            bestSlot = slotIndex;
+          } else if (metrics.sharpness >= bestSharpness) {
+            bestSharpness = metrics.sharpness;
+            bestSlot = slotIndex;
+          }
+          const elapsed = Math.max(0, now - stableSince);
+          const progress = Math.min(1, elapsed / preset.holdMs);
+          lastProgress = progress;
+          if (elapsed >= preset.holdMs) {
+            return {
+              state: 'locked',
+              progress: 1,
+              shouldFreeze: true,
+              bestSlot,
+              bestSharpness
+            };
+          }
+          return {
+            state: 'holding',
+            progress,
+            shouldFreeze: false,
+            bestSlot,
+            bestSharpness
+          };
+        }
+
+        // Brief decay instead of harsh flicker when hand moves slightly
+        stableSince = null;
+        bestSharpness = 0;
+        bestSlot = -1;
+        lastProgress = Math.max(0, lastProgress - 0.35);
+
+        let state = 'aiming';
+        if (tooDark) state = 'dark';
+        else if (!steady) state = 'moving';
+        else if (!sharpEnough) state = 'soft';
+
+        return {
+          state,
+          progress: 0,
+          shouldFreeze: false,
+          bestSlot: -1,
+          bestSharpness: 0
+        };
+      },
+      snapshot() {
+        return { lastProgress, lastMotion, lastSharpness };
+      }
+    };
+  }
+
+  /**
+   * Apply optical reading filter directly from src RGBA bytes into dst RGBA bytes.
+   * Uses a summed-area table (Bradley-Roth adaptive local threshold) with a soft ramp
+   * so unevenly shadowed medicine bags and tiny PCB silkscreen remain crisp.
+   * @param {Uint8ClampedArray} src
+   * @param {Uint8ClampedArray} dst
+   * @param {number} width
+   * @param {number} height
+   * @param {'natural'|'bw'|'yellow'} mode
+   * @param {'soft'|'standard'|'strong'} strengthKey
+   */
+  function applyReadingFilter(src, dst, width, height, mode, strengthKey) {
+    const total = width * height;
+    if (mode === 'natural' || !total) {
+      dst.set(src);
+      return;
+    }
+
+    const params = FILTER_STRENGTHS[strengthKey] || FILTER_STRENGTHS.standard;
+    const gray = new Uint8Array(total);
+    // Use Float64Array / Uint32Array for integral image; max sum for 4000x3000x255 < 3.1e9 (fits Uint32Array)
+    const stride = width + 1;
+    const useBig = total * 255 > 4000000000;
+    const integral = useBig ? new Float64Array(stride * (height + 1)) : new Uint32Array(stride * (height + 1));
+
+    for (let y = 0; y < height; y++) {
+      let rowSum = 0;
+      const gRow = y * width;
+      const iRow = (y + 1) * stride;
+      const prevRow = y * stride;
+      let p = gRow * 4;
+      for (let x = 0; x < width; x++, p += 4) {
+        const luma = (src[p] * 77 + src[p + 1] * 150 + src[p + 2] * 29) >> 8;
+        gray[gRow + x] = luma;
+        rowSum += luma;
+        integral[iRow + x + 1] = integral[prevRow + x + 1] + rowSum;
+      }
+    }
+
+    // Odd window radius sized proportionally to image dimensions
+    const radius = Math.max(9, Math.min(44, Math.round(Math.min(width, height) / 22)));
+    const tFactor = 1 - params.threshold;
+    const invBand = 1 / params.band;
+    const isYellow = mode === 'yellow';
+
+    // Warm paper white / deep ink for B&W; matte charcoal / optical amber yellow for low-vision
+    const bgR = isYellow ? 11 : 252;
+    const bgG = isYellow ? 12 : 251;
+    const bgB = isYellow ? 13 : 246;
+    const fgR = isYellow ? 255 : 11;
+    const fgG = isYellow ? 217 : 12;
+    const fgB = isYellow ? 74 : 11;
+
+    const dR = bgR - fgR;
+    const dG = bgG - fgG;
+    const dB = bgB - fgB;
+
+    for (let y = 0; y < height; y++) {
+      const y0 = Math.max(0, y - radius);
+      const y1 = Math.min(height - 1, y + radius);
+      const r0 = y0 * stride;
+      const r1 = (y1 + 1) * stride;
+      const gRow = y * width;
+      let p = gRow * 4;
+
+      for (let x = 0; x < width; x++, p += 4) {
+        const x0 = Math.max(0, x - radius);
+        const x1 = Math.min(width - 1, x + radius);
+        const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+        const sum = integral[r1 + x1 + 1] - integral[r0 + x1 + 1] - integral[r1 + x0] + integral[r0 + x0];
+        const localMean = sum / area;
+        const cut = localMean * tFactor;
+        const val = gray[gRow + x];
+
+        // Soft linear ramp: 0 = ink (foreground), 1 = paper (background)
+        let paper = (val - cut) * invBand + 0.5;
+        if (paper <= 0) paper = 0;
+        else if (paper >= 1) paper = 1;
+
+        // Avoid turning pure dark shadows/flat paper into noisy speckles
+        if (localMean < 24 && val < 30) {
+          paper = 1;
+        }
+
+        dst[p] = fgR + dR * paper;
+        dst[p + 1] = fgG + dG * paper;
+        dst[p + 2] = fgB + dB * paper;
+        dst[p + 3] = 255;
+      }
+    }
+  }
+
+  /**
+   * Clamp zoom & pan offset so the frozen image stays comfortably reachable inside viewport.
+   */
+  function clampView(zoom, panX, panY, stageW, stageH, imgW, imgH) {
+    const z = Math.max(1, Math.min(8, Number.isFinite(zoom) ? zoom : 1));
+    if (z <= 1.001) return { zoom: 1, panX: 0, panY: 0 };
+    const fitScale = imgW > 0 && imgH > 0 ? Math.min(stageW / imgW, stageH / imgH) : 1;
+    const drawW = imgW * fitScale * z;
+    const drawH = imgH * fitScale * z;
+    const maxX = Math.max(0, (drawW - stageW) / 2 + stageW * 0.25);
+    const maxY = Math.max(0, (drawH - stageH) / 2 + stageH * 0.25);
+    const x = Math.max(-maxX, Math.min(maxX, Number.isFinite(panX) ? panX : 0));
+    const y = Math.max(-maxY, Math.min(maxY, Number.isFinite(panY) ? panY : 0));
+    return { zoom: z, panX: x, panY: y };
+  }
+
+  const api = {
+    SENSITIVITY_PRESETS,
+    FILTER_STRENGTHS,
+    analyzeFrame,
+    createStabilityTracker,
+    applyReadingFilter,
+    clampView
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.FreezeOptics = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+</script>
+<script>
+'use strict';
+
+(() => {
+  const el = id => document.getElementById(id);
+  const Optics = globalThis.FreezeOptics;
+
+  const STORAGE_LANG = 'freeze-glass.language';
+  const STORAGE_PREFS = 'freeze-glass.prefs';
+  const ARC_CIRCUMFERENCE = 213.63; // 2 * Math.PI * 34
+  const SAMPLE_W = 192;
+  const SAMPLE_H = 144;
+  const RING_SLOTS = 5;
+
+  // --- Safe persistence helpers (only getItem/setItem/removeItem for archive isolation) ---
+  function readStorage(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function writeStorage(key, value) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+  function removeStorage(key) {
+    try { localStorage.removeItem(key); } catch {}
+  }
+
+  function loadPrefs() {
+    const defaults = {
+      autoFreeze: true,
+      sensitivity: 'balanced',
+      contrast: 'standard',
+      showMetrics: false,
+      filter: 'natural'
+    };
+    const raw = readStorage(STORAGE_PREFS);
+    if (!raw) return defaults;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaults;
+      return {
+        autoFreeze: typeof parsed.autoFreeze === 'boolean' ? parsed.autoFreeze : defaults.autoFreeze,
+        sensitivity: Object.hasOwn(Optics.SENSITIVITY_PRESETS, parsed.sensitivity) ? parsed.sensitivity : defaults.sensitivity,
+        contrast: Object.hasOwn(Optics.FILTER_STRENGTHS, parsed.contrast) ? parsed.contrast : defaults.contrast,
+        showMetrics: typeof parsed.showMetrics === 'boolean' ? parsed.showMetrics : defaults.showMetrics,
+        filter: ['natural', 'bw', 'yellow'].includes(parsed.filter) ? parsed.filter : defaults.filter
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  function savePrefs() {
+    try {
+      writeStorage(STORAGE_PREFS, JSON.stringify(prefs));
+    } catch {}
+  }
+
+  // --- DOM refs ---
+  const mainEl = el('app');
+  const languageSelect = el('language');
+  const dialog = document.querySelector('dialog');
+  const stageEl = el('stage');
+  const videoEl = el('video');
+  const frozenCanvas = el('frozenCanvas');
+  const frozenCtx = frozenCanvas.getContext('2d');
+  const shutterFlash = el('shutterFlash');
+  const reticleEl = el('reticle');
+  const reticleArc = el('reticleArc');
+  const statusDot = el('statusDot');
+  const statusLabel = el('statusLabel');
+  const metricValue = el('metricValue');
+  const zoomResetBtn = el('zoomReset');
+  const fallbackCard = el('fallbackCard');
+  const fallbackTitle = el('fallbackTitle');
+  const fallbackHint = el('fallbackHint');
+  const startCameraBtn = el('startCamera');
+  const openImageBtn = el('openImage');
+  const subOpenImageBtn = el('subOpenImage');
+  const fileInput = el('fileInput');
+  const switchCamBtn = el('switchCam');
+  const stopCamBtn = el('stopCam');
+  const liveSub = el('liveSub');
+  const frozenSub = el('frozenSub');
+  const liveLeftSlot = el('liveLeftSlot');
+  const frozenLeftSlot = el('frozenLeftSlot');
+  const autoToggleBtn = el('autoToggle');
+  const shutterBtn = el('shutterBtn');
+  const shutterText = el('shutterText');
+  const lightBtn = el('lightBtn');
+  const zoomOutBtn = el('zoomOut');
+  const zoomInBtn = el('zoomIn');
+  const rotateBtn = el('rotateBtn');
+  const filterBtns = [el('filterNatural'), el('filterBw'), el('filterYellow')];
+  const copyShareBtn = el('copyShare');
+  const sensitivitySelect = el('sensitivitySelect');
+  const contrastSelect = el('contrastSelect');
+  const showMetricsToggle = el('showMetricsToggle');
+  const toastEl = el('toast');
+
+  // --- App state ---
+  let choice = matchLanguage(new URLSearchParams(location.search).get('lang'));
+  if (!choice) choice = matchLanguage(readStorage(STORAGE_LANG));
+  let currentLang = 'en';
+  const prefs = loadPrefs();
+
+  let stream = null;
+  let videoTrack = null;
+  let facingMode = 'environment';
+  let torchSupported = false;
+  let torchOn = false;
+  let screenLightOn = false;
+  let hasMultipleCameras = false;
+  let isFrozen = false;
+  let isPhotoSource = false;
+  let cameraStatusKey = 'stateReady';
+  let cameraStateKind = 'idle';
+  let lastSharpness = 0;
+
+  let rafId = 0;
+  let analyzeTick = 0;
+  let prevGray = null;
+  let curGray = new Uint8Array(SAMPLE_W * SAMPLE_H);
+  const tracker = Optics.createStabilityTracker(prefs.sensitivity);
+
+  // Offscreen sampling & rolling candidate buffer (kept purely in RAM)
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = SAMPLE_W;
+  sampleCanvas.height = SAMPLE_H;
+  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+  const candidateFrames = [];
+  let ringCursor = 0;
+
+  // Source frame (original pixels, unrotated) & cached filtered bitmap
+  const rawCanvas = document.createElement('canvas');
+  const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+  const filteredCanvas = document.createElement('canvas');
+  const filteredCtx = filteredCanvas.getContext('2d');
+  let filteredModeCache = '';
+  let filteredStrengthCache = '';
+  let filteredVersion = 0;
+  let rawVersion = 0;
+
+  // View transform in frozen reading mode
+  let rotationDeg = 0;
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let lastTapTime = 0;
+
+  // Active pointers for pinch-to-zoom & pan
+  const pointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  let pinchMidX = 0;
+  let pinchMidY = 0;
+  let panStartX = 0;
+  let panStartY = 0;
+  let dragLastX = 0;
+  let dragLastY = 0;
+
+  let toastTimer = 0;
+
+  // Guard for manual update reload in site.js
+  window.__freezeGlassBusy = () => Boolean(stream) || isFrozen;
+
+  // --- Display version with Beta badge (version.js stays strictly 'v001') ---
+  el('version').textContent = RELEASE + ' · Beta';
+
+  // --- Language setup ---
+  languageSelect.add(new Option('', 'auto'));
+  for (const [code, text] of Object.entries(messages)) {
+    languageSelect.add(new Option(text.name, code));
+  }
+
+  function t(key) {
+    return messages[currentLang]?.[key] || messages.en[key] || key;
+  }
+
+  function showToast(keyOrText, isRaw) {
+    const text = isRaw ? keyOrText : t(keyOrText);
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.remove('show');
+      toastTimer = 0;
+    }, 1800);
+  }
+
+  function translate() {
+    currentLang = choice || detectLanguage(navigator.languages, navigator.language);
+    document.documentElement.lang = currentLang;
+    document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+    document.title = t('appTitle');
+    languageSelect.options[0].textContent = t('auto');
+    languageSelect.value = choice || 'auto';
+
+    for (const id of ['language', 'help', 'close']) {
+      const node = el(id);
+      if (node) node.setAttribute('aria-label', t(id));
+    }
+    rotateBtn.setAttribute('aria-label', t('rotateLabel'));
+    zoomInBtn.setAttribute('aria-label', t('zoomIn'));
+    zoomOutBtn.setAttribute('aria-label', t('zoomOut'));
+    zoomResetBtn.setAttribute('aria-label', t('zoomReset'));
+
+    for (const node of document.querySelectorAll('[data-text]')) {
+      const key = node.dataset.text;
+      if (key) node.textContent = t(key);
+    }
+
+    const fb = el('feedback');
+    if (fb) {
+      const params = new URLSearchParams({
+        app: 'freeze-glass',
+        v: typeof RELEASE === 'string' ? RELEASE : '',
+        lang: currentLang
+      });
+      fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
+    }
+
+    updateUIState();
+  }
+
+  languageSelect.onchange = () => {
+    choice = matchLanguage(languageSelect.value);
+    if (choice) writeStorage(STORAGE_LANG, choice);
+    else removeStorage(STORAGE_LANG);
+    if (location.protocol !== 'file:') {
+      const url = new URL(location.href);
+      url.searchParams.delete('lang');
+      history.replaceState(null, '', url);
+    }
+    translate();
+  };
+
+  window.addEventListener('languagechange', () => {
+    if (!choice) translate();
+  });
+
+  // --- Camera capability detection & cleanup ---
+  async function checkCameraCount() {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const cams = list.filter(d => d.kind === 'videoinput');
+      hasMultipleCameras = cams.length > 1;
+      switchCamBtn.hidden = !hasMultipleCameras || !stream;
+    } catch {
+      hasMultipleCameras = false;
+    }
+  }
+
+  function stopAnalysisLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  function setTorch(on) {
+    if (!videoTrack || !torchSupported) return Promise.resolve(false);
+    return videoTrack.applyConstraints({ advanced: [{ torch: Boolean(on) }] })
+      .then(() => {
+        torchOn = Boolean(on);
+        return true;
+      })
+      .catch(() => {
+        torchSupported = false;
+        torchOn = false;
+        return false;
+      });
+  }
+
+  function stopCamera(keepFrozen) {
+    stopAnalysisLoop();
+    if (torchOn && videoTrack) {
+      videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+    }
+    torchOn = false;
+    torchSupported = false;
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch {}
+      }
+      stream = null;
+    }
+    videoTrack = null;
+    try { videoEl.srcObject = null; } catch {}
+    prevGray = null;
+    candidateFrames.length = 0;
+    ringCursor = 0;
+
+    if (!keepFrozen) {
+      isFrozen = false;
+      isPhotoSource = false;
+      cameraStatusKey = 'statePaused';
+      cameraStateKind = 'idle';
+    }
+    updateUIState();
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      const insecure = location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+      cameraStatusKey = insecure ? 'stateInsecure' : 'stateNoCam';
+      cameraStateKind = 'warn';
+      isFrozen = false;
+      updateUIState();
+      return;
+    }
+
+    stopCamera(false);
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      });
+      stream = media;
+      videoTrack = media.getVideoTracks()[0] || null;
+      videoEl.srcObject = media;
+      await videoEl.play().catch(() => {});
+
+      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+        try {
+          const caps = videoTrack.getCapabilities();
+          torchSupported = Boolean(caps && caps.torch);
+          if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+          }
+        } catch {
+          torchSupported = false;
+        }
+      }
+
+      isFrozen = false;
+      isPhotoSource = false;
+      cameraStatusKey = 'stateLive';
+      cameraStateKind = 'live';
+      tracker.reset(performance.now(), 600);
+      checkCameraCount();
+      updateUIState();
+      startAnalysisLoop();
+    } catch (err) {
+      const name = err && err.name ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        cameraStatusKey = 'stateDenied';
+      } else {
+        cameraStatusKey = 'stateNoCam';
+      }
+      cameraStateKind = 'warn';
+      updateUIState();
+    }
+  }
+
+  // --- Rolling candidate frame cache & Laplacian sharpness loop ---
+  function captureFrameToBuffer(slotIndex, sharpness) {
+    const vw = videoEl.videoWidth;
+    const vh = videoEl.videoHeight;
+    if (!vw || !vh) return;
+    let slot = candidateFrames[slotIndex];
+    if (!slot) {
+      const canvas = document.createElement('canvas');
+      slot = { canvas, ctx: canvas.getContext('2d'), sharpness: 0, at: 0 };
+      candidateFrames[slotIndex] = slot;
+    }
+    if (slot.canvas.width !== vw || slot.canvas.height !== vh) {
+      slot.canvas.width = vw;
+      slot.canvas.height = vh;
+    }
+    slot.ctx.drawImage(videoEl, 0, 0, vw, vh);
+    slot.sharpness = sharpness;
+    slot.at = performance.now();
+  }
+
+  function updateReticle(progress, state) {
+    const offset = ARC_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, progress)));
+    reticleArc.style.strokeDashoffset = offset.toFixed(2);
+    reticleEl.classList.toggle('is-sharp', state === 'holding' || state === 'locked');
+  }
+
+  function startAnalysisLoop() {
+    stopAnalysisLoop();
+    analyzeTick = 0;
+
+    const loop = now => {
+      if (!stream || isFrozen || document.hidden) {
+        rafId = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(loop);
+
+      // Run sharpness sampling roughly every 3rd animation frame (~20Hz) for cool battery usage
+      analyzeTick++;
+      if (analyzeTick % 2 !== 0) return;
+
+      const vw = videoEl.videoWidth;
+      const vh = videoEl.videoHeight;
+      if (!vw || !vh) return;
+
+      // Center crop (70% central region) gives more reliable text focus scoring than noisy edges
+      const cropW = vw * 0.7;
+      const cropH = vh * 0.7;
+      const sx = (vw - cropW) / 2;
+      const sy = (vh - cropH) / 2;
+      sampleCtx.drawImage(videoEl, sx, sy, cropW, cropH, 0, 0, SAMPLE_W, SAMPLE_H);
+      const imageData = sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+
+      const metrics = Optics.analyzeFrame(imageData.data, SAMPLE_W, SAMPLE_H, prevGray, curGray);
+      // Swap double-buffer references without GC churn
+      if (!prevGray) prevGray = new Uint8Array(SAMPLE_W * SAMPLE_H);
+      const tmp = prevGray;
+      prevGray = curGray;
+      curGray = tmp;
+
+      lastSharpness = Math.round(metrics.sharpness);
+      if (prefs.showMetrics) {
+        metricValue.textContent = String(lastSharpness);
+      }
+
+      if (!prefs.autoFreeze) {
+        updateReticle(0, 'manual');
+        cameraStatusKey = 'stateLive';
+        cameraStateKind = 'live';
+        statusDot.className = 'status-dot live';
+        statusLabel.textContent = t(cameraStatusKey);
+        return;
+      }
+
+      const slotIndex = ringCursor % RING_SLOTS;
+      const res = tracker.step(metrics, now, slotIndex);
+
+      if (res.state === 'holding' || res.state === 'locked') {
+        captureFrameToBuffer(slotIndex, metrics.sharpness);
+        ringCursor++;
+      } else if (analyzeTick % 6 === 0 && metrics.sharpness > 20) {
+        captureFrameToBuffer(slotIndex, metrics.sharpness);
+        ringCursor++;
+      }
+
+      updateReticle(res.progress, res.state);
+
+      if (res.state === 'holding') {
+        cameraStatusKey = 'stateSteady';
+        cameraStateKind = 'steady';
+      } else if (res.state === 'moving') {
+        cameraStatusKey = 'stateMoving';
+        cameraStateKind = 'live';
+      } else if (res.state === 'soft') {
+        cameraStatusKey = 'stateSoft';
+        cameraStateKind = 'live';
+      } else if (res.state === 'dark') {
+        cameraStatusKey = 'stateDark';
+        cameraStateKind = 'warn';
+      } else {
+        cameraStatusKey = 'stateAiming';
+        cameraStateKind = 'live';
+      }
+
+      statusDot.className = 'status-dot ' + cameraStateKind;
+      statusLabel.textContent = t(cameraStatusKey);
+
+      if (res.shouldFreeze) {
+        triggerFreeze(res.bestSlot, true);
+      }
+    };
+
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function triggerShutterEffects() {
+    shutterFlash.classList.remove('active');
+    void shutterFlash.offsetWidth;
+    shutterFlash.classList.add('active');
+    try {
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(25);
+    } catch {}
+  }
+
+  function copyIntoRaw(sourceCanvasOrVideo, w, h) {
+    rawCanvas.width = w;
+    rawCanvas.height = h;
+    rawCtx.drawImage(sourceCanvasOrVideo, 0, 0, w, h);
+    rawVersion++;
+    filteredModeCache = '';
+    filteredStrengthCache = '';
+  }
+
+  function triggerFreeze(preferredSlot, fromAuto) {
+    if (!stream && !isPhotoSource) return;
+
+    let source = null;
+    let w = 0;
+    let h = 0;
+
+    if (fromAuto && preferredSlot >= 0 && candidateFrames[preferredSlot]?.canvas?.width > 0) {
+      source = candidateFrames[preferredSlot].canvas;
+      w = source.width;
+      h = source.height;
+    } else if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+      // For manual tap, pick sharpest recent candidate if captured within last 380ms
+      const now = performance.now();
+      let best = null;
+      for (const item of candidateFrames) {
+        if (item && item.canvas.width > 0 && (now - item.at) < 380) {
+          if (!best || item.sharpness > best.sharpness) best = item;
+        }
+      }
+      if (best) {
+        source = best.canvas;
+        w = best.canvas.width;
+        h = best.canvas.height;
+      } else {
+        source = videoEl;
+        w = videoEl.videoWidth;
+        h = videoEl.videoHeight;
+      }
+    }
+
+    if (!source || !w || !h) return;
+
+    copyIntoRaw(source, w, h);
+    stopAnalysisLoop();
+    isFrozen = true;
+    isPhotoSource = false;
+    rotationDeg = 0;
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    cameraStatusKey = 'stateFrozen';
+    cameraStateKind = 'frozen';
+    triggerShutterEffects();
+    updateUIState();
+    renderFrozen();
+  }
+
+  function unfreeze() {
+    if (!isFrozen) return;
+    isFrozen = false;
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    rotationDeg = 0;
+    prevGray = null;
+    candidateFrames.length = 0;
+    ringCursor = 0;
+    updateReticle(0, 'aiming');
+
+    if (stream) {
+      cameraStatusKey = 'stateLive';
+      cameraStateKind = 'live';
+      tracker.reset(performance.now(), 650);
+      updateUIState();
+      startAnalysisLoop();
+    } else {
+      isPhotoSource = false;
+      startCamera();
+    }
+  }
+
+  // --- Local photo loading (strictly in RAM, zero upload, never saved) ---
+  function loadLocalImage(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        // Limit oversized photos to keep filtering snappy on older phones
+        const maxSide = 2200;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        stopCamera(true);
+        copyIntoRaw(img, w, h);
+        isFrozen = true;
+        isPhotoSource = true;
+        rotationDeg = 0;
+        zoom = 1;
+        panX = 0;
+        panY = 0;
+        cameraStatusKey = 'statePhoto';
+        cameraStateKind = 'frozen';
+        updateUIState();
+        renderFrozen();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('photoError');
+    };
+    img.setAttribute('src', url);
+  }
+
+  // --- Adaptive high-contrast filter rendering ---
+  function ensureFilteredCanvas() {
+    const rw = rawCanvas.width;
+    const rh = rawCanvas.height;
+    if (!rw || !rh) return false;
+    if (
+      filteredVersion === rawVersion &&
+      filteredModeCache === prefs.filter &&
+      filteredStrengthCache === prefs.contrast &&
+      filteredCanvas.width === rw &&
+      filteredCanvas.height === rh
+    ) {
+      return true;
+    }
+
+    filteredCanvas.width = rw;
+    filteredCanvas.height = rh;
+
+    if (prefs.filter === 'natural') {
+      filteredCtx.drawImage(rawCanvas, 0, 0);
+    } else {
+      const srcData = rawCtx.getImageData(0, 0, rw, rh);
+      const dstData = filteredCtx.createImageData(rw, rh);
+      Optics.applyReadingFilter(srcData.data, dstData.data, rw, rh, prefs.filter, prefs.contrast);
+      filteredCtx.putImageData(dstData, 0, 0);
+    }
+
+    filteredVersion = rawVersion;
+    filteredModeCache = prefs.filter;
+    filteredStrengthCache = prefs.contrast;
+    return true;
+  }
+
+  function renderFrozen() {
+    if (!isFrozen || !ensureFilteredCanvas()) return;
+
+    const rect = stageEl.getBoundingClientRect();
+    const cssW = Math.max(1, Math.round(rect.width));
+    const cssH = Math.max(1, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (frozenCanvas.width !== targetW || frozenCanvas.height !== targetH) {
+      frozenCanvas.width = targetW;
+      frozenCanvas.height = targetH;
+    }
+
+    const rotated = rotationDeg === 90 || rotationDeg === 270;
+    const imgW = rotated ? filteredCanvas.height : filteredCanvas.width;
+    const imgH = rotated ? filteredCanvas.width : filteredCanvas.height;
+
+    const clamped = Optics.clampView(zoom, panX, panY, cssW, cssH, imgW, imgH);
+    zoom = clamped.zoom;
+    panX = clamped.panX;
+    panY = clamped.panY;
+
+    const fitScale = Math.min(cssW / imgW, cssH / imgH);
+    const scale = fitScale * zoom;
+
+    frozenCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    frozenCtx.fillStyle = prefs.filter === 'bw' ? '#fcfbf6' : '#0b0c0d';
+    frozenCtx.fillRect(0, 0, cssW, cssH);
+
+    frozenCtx.save();
+    frozenCtx.translate(cssW / 2 + panX, cssH / 2 + panY);
+    frozenCtx.scale(scale, scale);
+    if (rotationDeg) frozenCtx.rotate((rotationDeg * Math.PI) / 180);
+    frozenCtx.imageSmoothingEnabled = zoom < 4;
+    frozenCtx.drawImage(filteredCanvas, -filteredCanvas.width / 2, -filteredCanvas.height / 2);
+    frozenCtx.restore();
+
+    zoomResetBtn.textContent = zoom.toFixed(1) + '×';
+    zoomResetBtn.hidden = false;
+  }
+
+  // --- UI state sync ---
+  function updateUIState() {
+    const mode = isFrozen ? 'frozen' : 'live';
+    mainEl.dataset.mode = mode;
+
+    const liveRunning = Boolean(stream) && !isFrozen;
+    videoEl.hidden = !liveRunning;
+    frozenCanvas.hidden = !isFrozen;
+    reticleEl.hidden = !liveRunning || !prefs.autoFreeze;
+    fallbackCard.hidden = liveRunning || isFrozen;
+
+    liveSub.hidden = isFrozen;
+    frozenSub.hidden = !isFrozen;
+    liveLeftSlot.hidden = isFrozen;
+    frozenLeftSlot.hidden = !isFrozen;
+    switchCamBtn.hidden = !hasMultipleCameras || !stream || isFrozen;
+    subOpenImageBtn.hidden = !liveRunning;
+    stopCamBtn.hidden = !stream || isFrozen;
+
+    zoomResetBtn.hidden = !isFrozen;
+    metricValue.hidden = !prefs.showMetrics || isFrozen || !liveRunning;
+    if (prefs.showMetrics && !isFrozen) {
+      metricValue.textContent = String(lastSharpness);
+    }
+
+    autoToggleBtn.classList.toggle('active', prefs.autoFreeze);
+    autoToggleBtn.setAttribute('aria-pressed', String(prefs.autoFreeze));
+
+    const lightActive = torchOn || screenLightOn;
+    lightBtn.classList.toggle('active', lightActive);
+    lightBtn.setAttribute('aria-pressed', String(lightActive));
+    document.body.classList.toggle('fill-light-on', screenLightOn);
+
+    for (const btn of filterBtns) {
+      const active = btn.dataset.filter === prefs.filter;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+
+    shutterText.textContent = t(isFrozen ? 'retake' : 'freeze');
+    shutterBtn.setAttribute('aria-label', t(isFrozen ? 'retake' : 'freeze'));
+
+    // Shutter stays disabled only while idle with no camera & no photo
+    shutterBtn.disabled = !isFrozen && !stream;
+
+    statusDot.className = 'status-dot ' + cameraStateKind;
+    statusLabel.textContent = t(cameraStatusKey);
+
+    if (!liveRunning && !isFrozen) {
+      if (cameraStateKind === 'warn') {
+        fallbackTitle.textContent = t(cameraStatusKey);
+        fallbackHint.textContent = t('cameraHint');
+      } else {
+        fallbackTitle.textContent = t('cameraPrompt');
+        fallbackHint.textContent = t('cameraHint');
+      }
+    }
+
+    sensitivitySelect.value = prefs.sensitivity;
+    contrastSelect.value = prefs.contrast;
+    showMetricsToggle.checked = prefs.showMetrics;
+  }
+
+  // --- Interaction handlers ---
+  startCameraBtn.onclick = () => startCamera();
+
+  openImageBtn.onclick = () => fileInput.click();
+  subOpenImageBtn.onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (file) loadLocalImage(file);
+  };
+
+  switchCamBtn.onclick = () => {
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    startCamera();
+  };
+
+  stopCamBtn.onclick = () => stopCamera(false);
+
+  autoToggleBtn.onclick = () => {
+    prefs.autoFreeze = !prefs.autoFreeze;
+    savePrefs();
+    tracker.reset(performance.now(), 250);
+    updateReticle(0, 'aiming');
+    updateUIState();
+  };
+
+  shutterBtn.onclick = () => {
+    if (isFrozen) unfreeze();
+    else if (stream) triggerFreeze(-1, false);
+  };
+
+  lightBtn.onclick = async () => {
+    if (torchOn) {
+      await setTorch(false);
+      screenLightOn = false;
+      updateUIState();
+      return;
+    }
+    if (screenLightOn) {
+      screenLightOn = false;
+      updateUIState();
+      return;
+    }
+    // Prefer hardware LED torch during live preview; fallback gracefully to screen bezel fill light
+    if (!isFrozen && stream && torchSupported) {
+      const ok = await setTorch(true);
+      if (ok) {
+        updateUIState();
+        showToast('torchActive');
+        return;
+      }
+    }
+    screenLightOn = true;
+    updateUIState();
+    showToast('screenLightActive');
+  };
+
+  for (const btn of filterBtns) {
+    btn.onclick = () => {
+      prefs.filter = btn.dataset.filter;
+      savePrefs();
+      updateUIState();
+      renderFrozen();
+    };
+  }
+
+  rotateBtn.onclick = () => {
+    if (!isFrozen) return;
+    rotationDeg = (rotationDeg + 90) % 360;
+    panX = 0;
+    panY = 0;
+    renderFrozen();
+  };
+
+  function adjustZoom(factor) {
+    if (!isFrozen) return;
+    zoom = Math.max(1, Math.min(8, zoom * factor));
+    renderFrozen();
+  }
+
+  zoomInBtn.onclick = () => adjustZoom(1.35);
+  zoomOutBtn.onclick = () => adjustZoom(1 / 1.35);
+  zoomResetBtn.onclick = () => {
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    renderFrozen();
+  };
+
+  // --- Pointer pinch-zoom & pan on frozenCanvas ---
+  frozenCanvas.addEventListener('pointerdown', e => {
+    if (!isFrozen) return;
+    frozenCanvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1) {
+      dragLastX = e.clientX;
+      dragLastY = e.clientY;
+      // Double-tap quick toggle 1x <-> 2.5x
+      const now = performance.now();
+      if (now - lastTapTime < 280) {
+        if (zoom < 1.3) {
+          const rect = stageEl.getBoundingClientRect();
+          zoom = 2.5;
+          panX = (rect.left + rect.width / 2 - e.clientX) * 0.9;
+          panY = (rect.top + rect.height / 2 - e.clientY) * 0.9;
+        } else {
+          zoom = 1;
+          panX = 0;
+          panY = 0;
+        }
+        lastTapTime = 0;
+        renderFrozen();
+      } else {
+        lastTapTime = now;
+      }
+    } else if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      pinchStartZoom = zoom;
+      pinchMidX = (pts[0].x + pts[1].x) / 2;
+      pinchMidY = (pts[0].y + pts[1].y) / 2;
+      panStartX = panX;
+      panStartY = panY;
+    }
+  });
+
+  frozenCanvas.addEventListener('pointermove', e => {
+    if (!isFrozen || !pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1) {
+      const dx = e.clientX - dragLastX;
+      const dy = e.clientY - dragLastY;
+      dragLastX = e.clientX;
+      dragLastY = e.clientY;
+      if (zoom > 1.001) {
+        panX += dx;
+        panY += dy;
+        renderFrozen();
+      }
+    } else if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      zoom = pinchStartZoom * (dist / pinchStartDist);
+      panX = panStartX + (midX - pinchMidX);
+      panY = panStartY + (midY - pinchMidY);
+      renderFrozen();
+    }
+  });
+
+  function releasePointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const [only] = pointers.values();
+      dragLastX = only.x;
+      dragLastY = only.y;
+    }
+  }
+  frozenCanvas.addEventListener('pointerup', releasePointer);
+  frozenCanvas.addEventListener('pointercancel', releasePointer);
+
+  frozenCanvas.addEventListener('wheel', e => {
+    if (!isFrozen) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    zoom *= factor;
+    renderFrozen();
+  }, { passive: false });
+
+  // --- Help & preferences ---
+  el('help').onclick = () => dialog.showModal();
+
+  sensitivitySelect.onchange = () => {
+    prefs.sensitivity = sensitivitySelect.value;
+    tracker.setPreset(prefs.sensitivity);
+    savePrefs();
+  };
+
+  contrastSelect.onchange = () => {
+    prefs.contrast = contrastSelect.value;
+    savePrefs();
+    if (isFrozen) renderFrozen();
+  };
+
+  showMetricsToggle.onchange = () => {
+    prefs.showMetrics = showMetricsToggle.checked;
+    savePrefs();
+    updateUIState();
+  };
+
+  copyShareBtn.onclick = async () => {
+    const shareUrl = location.protocol === 'file:'
+      ? 'https://peterkuo.github.io/freeze-glass/'
+      : location.origin + location.pathname;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {}
+    if (!copied) {
+      try {
+        const tmp = document.createElement('textarea');
+        tmp.value = shareUrl;
+        tmp.style.position = 'fixed';
+        tmp.style.opacity = '0';
+        document.body.appendChild(tmp);
+        tmp.select();
+        copied = document.execCommand('copy');
+        tmp.remove();
+      } catch {}
+    }
+    showToast(copied ? 'copied' : 'copyFailed');
+  };
+
+  // --- Lifecycle hygiene: release hardware camera & animation frames on hide/exit ---
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopAnalysisLoop();
+      if (stream && !isFrozen) {
+        stopCamera(false);
+      }
+    }
+  });
+  window.addEventListener('pagehide', () => stopCamera(false));
+  window.addEventListener('resize', () => {
+    if (isFrozen) renderFrozen();
+  });
+
+  // Boot
+  translate();
+})();
+</script>
+</body>
+</html>
