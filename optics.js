@@ -6,9 +6,9 @@
 // 3. Integral-image adaptive high-contrast reading filters (white-paper black ink & black-bg yellow ink).
 (function (root) {
   const SENSITIVITY_PRESETS = Object.freeze({
-    steady: { holdMs: 700, motionMax: 5.5, minSharpness: 45 },
-    balanced: { holdMs: 500, motionMax: 8.0, minSharpness: 32 },
-    fast: { holdMs: 350, motionMax: 11.5, minSharpness: 24 }
+    steady: { holdMs: 700, motionMax: 5.5, minSharpness: 60 },
+    balanced: { holdMs: 500, motionMax: 8.0, minSharpness: 48 },
+    fast: { holdMs: 350, motionMax: 11.5, minSharpness: 32 }
   });
 
   const FILTER_STRENGTHS = Object.freeze({
@@ -106,7 +106,7 @@
         lastSharpness = metrics.sharpness;
 
         if (now < armAt) {
-          return { state: 'cooldown', progress: 0, shouldFreeze: false, bestSlot: -1, bestSharpness: 0 };
+          return { state: 'cooldown', progress: 0, shouldFreeze: false, bestSlot: -1, bestSharpness: 0, isNewBest: false };
         }
 
         const tooDark = metrics.meanLuma < 14;
@@ -114,13 +114,16 @@
         const sharpEnough = metrics.sharpness >= preset.minSharpness;
 
         if (steady && sharpEnough) {
+          let isNewBest = false;
           if (stableSince === null) {
             stableSince = now;
             bestSharpness = metrics.sharpness;
             bestSlot = slotIndex;
+            isNewBest = true;
           } else if (metrics.sharpness >= bestSharpness) {
             bestSharpness = metrics.sharpness;
             bestSlot = slotIndex;
+            isNewBest = true;
           }
           const elapsed = Math.max(0, now - stableSince);
           const progress = Math.min(1, elapsed / preset.holdMs);
@@ -131,7 +134,8 @@
               progress: 1,
               shouldFreeze: true,
               bestSlot,
-              bestSharpness
+              bestSharpness,
+              isNewBest
             };
           }
           return {
@@ -139,7 +143,8 @@
             progress,
             shouldFreeze: false,
             bestSlot,
-            bestSharpness
+            bestSharpness,
+            isNewBest
           };
         }
 
@@ -159,7 +164,8 @@
           progress: 0,
           shouldFreeze: false,
           bestSlot: -1,
-          bestSharpness: 0
+          bestSharpness: 0,
+          isNewBest: false
         };
       },
       snapshot() {
@@ -178,8 +184,9 @@
    * @param {number} height
    * @param {'natural'|'bw'|'yellow'} mode
    * @param {'soft'|'standard'|'strong'} strengthKey
+   * @param {'dark-on-light'|'light-on-dark'} [polarity='dark-on-light']
    */
-  function applyReadingFilter(src, dst, width, height, mode, strengthKey) {
+  function applyReadingFilter(src, dst, width, height, mode, strengthKey, polarity) {
     const total = width * height;
     if (mode === 'natural' || !total) {
       dst.set(src);
@@ -187,6 +194,7 @@
     }
 
     const params = FILTER_STRENGTHS[strengthKey] || FILTER_STRENGTHS.standard;
+    const isLightText = polarity === 'light-on-dark';
     const gray = new Uint8Array(total);
     // Use Float64Array / Uint32Array for integral image; max sum for 4000x3000x255 < 3.1e9 (fits Uint32Array)
     const stride = width + 1;
@@ -209,7 +217,7 @@
 
     // Odd window radius sized proportionally to image dimensions
     const radius = Math.max(9, Math.min(44, Math.round(Math.min(width, height) / 22)));
-    const tFactor = 1 - params.threshold;
+    const tFactor = isLightText ? (1 + params.threshold) : (1 - params.threshold);
     const invBand = 1 / params.band;
     const isYellow = mode === 'yellow';
 
@@ -239,17 +247,29 @@
         const area = (x1 - x0 + 1) * (y1 - y0 + 1);
         const sum = integral[r1 + x1 + 1] - integral[r0 + x1 + 1] - integral[r1 + x0] + integral[r0 + x0];
         const localMean = sum / area;
-        const cut = localMean * tFactor;
         const val = gray[gRow + x];
 
-        // Soft linear ramp: 0 = ink (foreground), 1 = paper (background)
-        let paper = (val - cut) * invBand + 0.5;
-        if (paper <= 0) paper = 0;
-        else if (paper >= 1) paper = 1;
-
-        // Avoid turning pure dark shadows/flat paper into noisy speckles
-        if (localMean < 24 && val < 30) {
-          paper = 1;
+        let paper;
+        if (isLightText) {
+          // Bright-on-dark polarity (e.g., laser-etched IC markings / dark PCB silkscreen)
+          const cut = localMean * tFactor + 4;
+          paper = (cut - val) * invBand + 0.5;
+          if (paper <= 0) paper = 0;
+          else if (paper >= 1) paper = 1;
+          // Suppress dark-field sensor noise without erasing bright markings
+          if (val < 22 && (val - localMean) < 10) {
+            paper = 1;
+          }
+        } else {
+          // Dark-on-light polarity (e.g., medicine bags / paper print)
+          const cut = localMean * tFactor;
+          paper = (val - cut) * invBand + 0.5;
+          if (paper <= 0) paper = 0;
+          else if (paper >= 1) paper = 1;
+          // Avoid turning pure dark shadows/flat paper into noisy speckles
+          if (localMean < 24 && val < 30) {
+            paper = 1;
+          }
         }
 
         dst[p] = fgR + dR * paper;
@@ -258,6 +278,19 @@
         dst[p + 3] = 255;
       }
     }
+  }
+
+  /**
+   * Compute new pan offset so the point under (startAnchorX, startAnchorY) stays pinned
+   * to (newAnchorX, newAnchorY) while zooming from startZoom to newZoom around stage center.
+   */
+  function computeZoomAtAnchor(startZoom, startPanX, startPanY, startAnchorX, startAnchorY, newZoom, newAnchorX, newAnchorY, centerX, centerY) {
+    const safeStart = startZoom > 0 ? startZoom : 1;
+    const clampedZoom = Math.max(1, Math.min(8, Number.isFinite(newZoom) ? newZoom : safeStart));
+    const ratio = clampedZoom / safeStart;
+    const panX = (newAnchorX - centerX) - ((startAnchorX - centerX) - startPanX) * ratio;
+    const panY = (newAnchorY - centerY) - ((startAnchorY - centerY) - startPanY) * ratio;
+    return { zoom: clampedZoom, panX, panY };
   }
 
   /**
@@ -282,6 +315,7 @@
     analyzeFrame,
     createStabilityTracker,
     applyReadingFilter,
+    computeZoomAtAnchor,
     clampView
   };
 

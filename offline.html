@@ -458,6 +458,12 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.chip-icon.active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--paper-ink);
+}
+
 .segmented {
   display: inline-flex;
   align-items: center;
@@ -466,7 +472,7 @@ button:disabled {
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--line);
-  max-width: calc(100% - 52px);
+  max-width: calc(100% - 104px);
 }
 
 .seg-btn {
@@ -597,11 +603,15 @@ main[data-mode="frozen"] .shutter-core {
   color: var(--paper-ink);
 }
 
-/* Non-shifting toast positioned above primary thumb controls */
+/* Non-shifting Top Layer toast (R098) positioned above primary thumb controls */
 .toast {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 116px);
+  bottom: auto;
   inset-inline-start: 50%;
+  inset-inline-end: auto;
+  margin: 0;
+  border: 0;
   transform: translateX(-50%);
   z-index: 60;
   padding: 9px 16px;
@@ -616,6 +626,10 @@ main[data-mode="frozen"] .shutter-core {
   max-width: calc(100vw - 24px);
   text-align: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.toast[popover]:not(:popover-open):not(.show) {
+  display: none;
 }
 
 html[dir="rtl"] .toast {
@@ -816,7 +830,8 @@ pre {
 @media (max-width: 400px) {
   .brand-line strong { font-size: 0.96rem; }
   #language { min-width: 5.4rem; max-width: 7.4rem; font-size: 0.82rem; }
-  .seg-btn { min-width: 50px; padding: 5px 9px; font-size: 0.82rem; }
+  .sub-row { gap: 6px; }
+  .seg-btn { min-width: 46px; padding: 5px 8px; font-size: 0.8rem; }
   .side-btn { min-width: 62px; padding: 6px 6px; }
   .step-btn { width: 44px; min-width: 44px; }
   .shutter-btn { width: 68px; height: 68px; }
@@ -838,7 +853,7 @@ pre {
     <header>
       <div class="brand-line">
         <strong id="appTitle" data-text="appTitle">Freeze Glass</strong>
-        <small id="version" dir="ltr">v001 · Beta</small>
+        <small id="version" dir="ltr">v002 · Beta</small>
         <span class="byline" dir="ltr">by TaiOne</span>
       </div>
       <div class="header-actions">
@@ -891,7 +906,7 @@ pre {
       <input id="fileInput" type="file" accept="image/*" hidden>
     </section>
 
-    <div class="controls-dock">
+    <div id="controlsDock" class="controls-dock" hidden>
       <!-- Fixed-height secondary strip (prevents primary buttons from shifting Y position) -->
       <div class="sub-strip">
         <div id="liveSub" class="sub-row">
@@ -926,10 +941,23 @@ pre {
             <button id="filterBw" type="button" class="seg-btn" data-filter="bw" data-text="filterBw">B/W</button>
             <button id="filterYellow" type="button" class="seg-btn" data-filter="yellow" data-text="filterYellow">Amber</button>
           </div>
+          <button id="polarityBtn" type="button" class="chip-icon" aria-label="Light text (IC)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8"/>
+              <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
           <button id="rotateBtn" type="button" class="chip-icon" aria-label="Rotate 90 degrees">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>
               <path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+          <button id="frozenOpenImage" type="button" class="chip-icon" aria-label="Open photo" hidden>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <circle cx="9" cy="10" r="1.5"/>
+              <path d="m21 16-5-5-4 4-2-2-7 6"/>
             </svg>
           </button>
         </div>
@@ -980,7 +1008,7 @@ pre {
     </div>
   </main>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" popover="manual"></div>
 
   <dialog aria-labelledby="guide">
     <form method="dialog">
@@ -1056,7 +1084,7 @@ SOFTWARE.</pre></details>
     </footer>
   </dialog>
 <script>
-const RELEASE = 'v001';
+const RELEASE = 'v002';
 </script>
 <script>
 'use strict';
@@ -1139,7 +1167,10 @@ const messages = {
     "showMetricsLabel": "Show sharpness index",
     "torchActive": "LED light on",
     "screenLightActive": "Screen light on",
-    "photoError": "Could not open image"
+    "photoError": "Could not open image",
+    "polarityLabel": "Light text (IC)",
+    "polarityDarkOnLight": "Dark text on light",
+    "polarityLightOnDark": "Light text on dark (IC)"
   },
   "zh-TW": {
     "name": "繁體中文",
@@ -1218,7 +1249,10 @@ const messages = {
     "showMetricsLabel": "顯示銳利度數值",
     "torchActive": "補光燈已開啟",
     "screenLightActive": "螢幕補光已開啟",
-    "photoError": "無法讀取這張圖片"
+    "photoError": "無法讀取這張圖片",
+    "polarityLabel": "黑底亮字（IC）",
+    "polarityDarkOnLight": "白底暗字模式",
+    "polarityLightOnDark": "黑底亮字模式（IC）"
   },
   "zh-CN": {
     "name": "简体中文",
@@ -1297,7 +1331,10 @@ const messages = {
     "showMetricsLabel": "显示锐利度数值",
     "torchActive": "补光灯已开启",
     "screenLightActive": "屏幕补光已开启",
-    "photoError": "无法读取该图片"
+    "photoError": "无法读取该图片",
+    "polarityLabel": "黑底亮字（IC）",
+    "polarityDarkOnLight": "白底暗字模式",
+    "polarityLightOnDark": "黑底亮字模式（IC）"
   },
   "ja": {
     "name": "日本語",
@@ -1376,7 +1413,10 @@ const messages = {
     "showMetricsLabel": "鮮鋭度スコアを表示",
     "torchActive": "LEDライト点灯",
     "screenLightActive": "画面ライト点灯",
-    "photoError": "画像を読み込めませんでした"
+    "photoError": "画像を読み込めませんでした",
+    "polarityLabel": "暗背景の明文字（IC）",
+    "polarityDarkOnLight": "明背景の暗文字モード",
+    "polarityLightOnDark": "暗背景の明文字モード（IC）"
   },
   "ko": {
     "name": "한국어",
@@ -1455,7 +1495,10 @@ const messages = {
     "showMetricsLabel": "선명도 지수 표시",
     "torchActive": "LED 조명 켜짐",
     "screenLightActive": "화면 조명 켜짐",
-    "photoError": "이미지를 열 수 없습니다"
+    "photoError": "이미지를 열 수 없습니다",
+    "polarityLabel": "어두운 배경 밝은 글자(IC)",
+    "polarityDarkOnLight": "밝은 배경 어두운 글자",
+    "polarityLightOnDark": "어두운 배경 밝은 글자(IC)"
   },
   "es": {
     "name": "Español",
@@ -1534,7 +1577,10 @@ const messages = {
     "showMetricsLabel": "Mostrar índice de nitidez",
     "torchActive": "Linterna LED encendida",
     "screenLightActive": "Luz de pantalla activa",
-    "photoError": "No se pudo abrir la imagen"
+    "photoError": "No se pudo abrir la imagen",
+    "polarityLabel": "Texto claro (IC)",
+    "polarityDarkOnLight": "Texto oscuro sobre fondo claro",
+    "polarityLightOnDark": "Texto claro sobre fondo oscuro (IC)"
   },
   "pt": {
     "name": "Português",
@@ -1613,7 +1659,10 @@ const messages = {
     "showMetricsLabel": "Mostrar índice de nitidez",
     "torchActive": "Lanterna LED ligada",
     "screenLightActive": "Luz de tela ligada",
-    "photoError": "Não foi possível abrir a imagem"
+    "photoError": "Não foi possível abrir a imagem",
+    "polarityLabel": "Texto claro (IC)",
+    "polarityDarkOnLight": "Texto escuro em fundo claro",
+    "polarityLightOnDark": "Texto claro em fundo escuro (IC)"
   },
   "fr": {
     "name": "Français",
@@ -1692,7 +1741,10 @@ const messages = {
     "showMetricsLabel": "Afficher la netteté",
     "torchActive": "Torche LED activée",
     "screenLightActive": "Éclairage écran actif",
-    "photoError": "Impossible d’ouvrir l’image"
+    "photoError": "Impossible d’ouvrir l’image",
+    "polarityLabel": "Texte clair (CI)",
+    "polarityDarkOnLight": "Texte sombre sur fond clair",
+    "polarityLightOnDark": "Texte clair sur fond sombre (CI)"
   },
   "de": {
     "name": "Deutsch",
@@ -1771,7 +1823,10 @@ const messages = {
     "showMetricsLabel": "Schärfewert anzeigen",
     "torchActive": "LED-Licht ein",
     "screenLightActive": "Bildschirmlicht ein",
-    "photoError": "Bild konnte nicht geöffnet werden"
+    "photoError": "Bild konnte nicht geöffnet werden",
+    "polarityLabel": "Helle Schrift (IC)",
+    "polarityDarkOnLight": "Dunkle Schrift auf hellem Grund",
+    "polarityLightOnDark": "Helle Schrift auf dunklem Grund (IC)"
   },
   "it": {
     "name": "Italiano",
@@ -1850,7 +1905,10 @@ const messages = {
     "showMetricsLabel": "Mostra indice nitidezza",
     "torchActive": "Luce LED accesa",
     "screenLightActive": "Luce schermo attiva",
-    "photoError": "Impossibile aprire l’immagine"
+    "photoError": "Impossibile aprire l’immagine",
+    "polarityLabel": "Testo chiaro (IC)",
+    "polarityDarkOnLight": "Testo scuro su sfondo chiaro",
+    "polarityLightOnDark": "Testo chiaro su sfondo scuro (IC)"
   },
   "ru": {
     "name": "Русский",
@@ -1929,7 +1987,10 @@ const messages = {
     "showMetricsLabel": "Показывать резкость",
     "torchActive": "Вспышка включена",
     "screenLightActive": "Подсветка экрана",
-    "photoError": "Не удалось открыть фото"
+    "photoError": "Не удалось открыть фото",
+    "polarityLabel": "Светлый текст (IC)",
+    "polarityDarkOnLight": "Тёмный текст на светлом",
+    "polarityLightOnDark": "Светлый текст на тёмном (IC)"
   },
   "tr": {
     "name": "Türkçe",
@@ -2008,7 +2069,10 @@ const messages = {
     "showMetricsLabel": "Netlik puanını göster",
     "torchActive": "LED ışık açık",
     "screenLightActive": "Ekran ışığı açık",
-    "photoError": "Görsel açılamadı"
+    "photoError": "Görsel açılamadı",
+    "polarityLabel": "Açık metin (IC)",
+    "polarityDarkOnLight": "Açık zeminde koyu metin",
+    "polarityLightOnDark": "Koyu zeminde açık metin (IC)"
   },
   "ar": {
     "name": "العربية",
@@ -2087,7 +2151,10 @@ const messages = {
     "showMetricsLabel": "إظهار مؤشر الوضوح",
     "torchActive": "ضوء الفلاش يعمل",
     "screenLightActive": "إضاءة الشاشة تعمل",
-    "photoError": "تعذّر فتح الصورة"
+    "photoError": "تعذّر فتح الصورة",
+    "polarityLabel": "نص فاتح (IC)",
+    "polarityDarkOnLight": "نص داكن على خلفية فاتحة",
+    "polarityLightOnDark": "نص فاتح على خلفية داكنة (IC)"
   },
   "hi": {
     "name": "हिन्दी",
@@ -2166,7 +2233,10 @@ const messages = {
     "showMetricsLabel": "शार्पनेस मान दिखाएँ",
     "torchActive": "LED लाइट चालू",
     "screenLightActive": "स्क्रीन लाइट चालू",
-    "photoError": "फ़ोटो नहीं खुल सकी"
+    "photoError": "फ़ोटो नहीं खुल सकी",
+    "polarityLabel": "हल्का टेक्स्ट (IC)",
+    "polarityDarkOnLight": "हल्के पृष्ठ पर गहरा टेक्स्ट",
+    "polarityLightOnDark": "गहरे पृष्ठ पर हल्का टेक्स्ट (IC)"
   },
   "bn": {
     "name": "বাংলা",
@@ -2245,7 +2315,10 @@ const messages = {
     "showMetricsLabel": "শার্পনেস মান দেখান",
     "torchActive": "LED আলো চালু",
     "screenLightActive": "স্ক্রিন আলো চালু",
-    "photoError": "ছবি খোলা যায়নি"
+    "photoError": "ছবি খোলা যায়নি",
+    "polarityLabel": "হালকা লেখা (IC)",
+    "polarityDarkOnLight": "হালকা পটে গাঢ় লেখা",
+    "polarityLightOnDark": "গাঢ় পটে হালকা লেখা (IC)"
   },
   "id": {
     "name": "Bahasa Indonesia",
@@ -2324,7 +2397,10 @@ const messages = {
     "showMetricsLabel": "Tampilkan skor ketajaman",
     "torchActive": "Lampu LED aktif",
     "screenLightActive": "Cahaya layar aktif",
-    "photoError": "Gambar tidak bisa dibuka"
+    "photoError": "Gambar tidak bisa dibuka",
+    "polarityLabel": "Teks terang (IC)",
+    "polarityDarkOnLight": "Teks gelap di latar terang",
+    "polarityLightOnDark": "Teks terang di latar gelap (IC)"
   },
   "vi": {
     "name": "Tiếng Việt",
@@ -2403,7 +2479,10 @@ const messages = {
     "showMetricsLabel": "Hiện chỉ số nét",
     "torchActive": "Đèn LED đang bật",
     "screenLightActive": "Đèn màn hình đang bật",
-    "photoError": "Không thể mở ảnh"
+    "photoError": "Không thể mở ảnh",
+    "polarityLabel": "Chữ sáng (IC)",
+    "polarityDarkOnLight": "Chữ tối trên nền sáng",
+    "polarityLightOnDark": "Chữ sáng trên nền tối (IC)"
   },
   "th": {
     "name": "ไทย",
@@ -2482,7 +2561,10 @@ const messages = {
     "showMetricsLabel": "แสดงค่าความคม",
     "torchActive": "เปิดไฟ LED แล้ว",
     "screenLightActive": "เปิดไฟหน้าจอแล้ว",
-    "photoError": "เปิดรูปภาพไม่สำเร็จ"
+    "photoError": "เปิดรูปภาพไม่สำเร็จ",
+    "polarityLabel": "อักษรสว่าง (IC)",
+    "polarityDarkOnLight": "อักษรเข้มบนพื้นสว่าง",
+    "polarityLightOnDark": "อักษรสว่างบนพื้นมืด (IC)"
   }
 };
 
@@ -2513,9 +2595,9 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 // 3. Integral-image adaptive high-contrast reading filters (white-paper black ink & black-bg yellow ink).
 (function (root) {
   const SENSITIVITY_PRESETS = Object.freeze({
-    steady: { holdMs: 700, motionMax: 5.5, minSharpness: 45 },
-    balanced: { holdMs: 500, motionMax: 8.0, minSharpness: 32 },
-    fast: { holdMs: 350, motionMax: 11.5, minSharpness: 24 }
+    steady: { holdMs: 700, motionMax: 5.5, minSharpness: 60 },
+    balanced: { holdMs: 500, motionMax: 8.0, minSharpness: 48 },
+    fast: { holdMs: 350, motionMax: 11.5, minSharpness: 32 }
   });
 
   const FILTER_STRENGTHS = Object.freeze({
@@ -2613,7 +2695,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         lastSharpness = metrics.sharpness;
 
         if (now < armAt) {
-          return { state: 'cooldown', progress: 0, shouldFreeze: false, bestSlot: -1, bestSharpness: 0 };
+          return { state: 'cooldown', progress: 0, shouldFreeze: false, bestSlot: -1, bestSharpness: 0, isNewBest: false };
         }
 
         const tooDark = metrics.meanLuma < 14;
@@ -2621,13 +2703,16 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         const sharpEnough = metrics.sharpness >= preset.minSharpness;
 
         if (steady && sharpEnough) {
+          let isNewBest = false;
           if (stableSince === null) {
             stableSince = now;
             bestSharpness = metrics.sharpness;
             bestSlot = slotIndex;
+            isNewBest = true;
           } else if (metrics.sharpness >= bestSharpness) {
             bestSharpness = metrics.sharpness;
             bestSlot = slotIndex;
+            isNewBest = true;
           }
           const elapsed = Math.max(0, now - stableSince);
           const progress = Math.min(1, elapsed / preset.holdMs);
@@ -2638,7 +2723,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
               progress: 1,
               shouldFreeze: true,
               bestSlot,
-              bestSharpness
+              bestSharpness,
+              isNewBest
             };
           }
           return {
@@ -2646,7 +2732,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
             progress,
             shouldFreeze: false,
             bestSlot,
-            bestSharpness
+            bestSharpness,
+            isNewBest
           };
         }
 
@@ -2666,7 +2753,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
           progress: 0,
           shouldFreeze: false,
           bestSlot: -1,
-          bestSharpness: 0
+          bestSharpness: 0,
+          isNewBest: false
         };
       },
       snapshot() {
@@ -2685,8 +2773,9 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
    * @param {number} height
    * @param {'natural'|'bw'|'yellow'} mode
    * @param {'soft'|'standard'|'strong'} strengthKey
+   * @param {'dark-on-light'|'light-on-dark'} [polarity='dark-on-light']
    */
-  function applyReadingFilter(src, dst, width, height, mode, strengthKey) {
+  function applyReadingFilter(src, dst, width, height, mode, strengthKey, polarity) {
     const total = width * height;
     if (mode === 'natural' || !total) {
       dst.set(src);
@@ -2694,6 +2783,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     }
 
     const params = FILTER_STRENGTHS[strengthKey] || FILTER_STRENGTHS.standard;
+    const isLightText = polarity === 'light-on-dark';
     const gray = new Uint8Array(total);
     // Use Float64Array / Uint32Array for integral image; max sum for 4000x3000x255 < 3.1e9 (fits Uint32Array)
     const stride = width + 1;
@@ -2716,7 +2806,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 
     // Odd window radius sized proportionally to image dimensions
     const radius = Math.max(9, Math.min(44, Math.round(Math.min(width, height) / 22)));
-    const tFactor = 1 - params.threshold;
+    const tFactor = isLightText ? (1 + params.threshold) : (1 - params.threshold);
     const invBand = 1 / params.band;
     const isYellow = mode === 'yellow';
 
@@ -2746,17 +2836,29 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         const area = (x1 - x0 + 1) * (y1 - y0 + 1);
         const sum = integral[r1 + x1 + 1] - integral[r0 + x1 + 1] - integral[r1 + x0] + integral[r0 + x0];
         const localMean = sum / area;
-        const cut = localMean * tFactor;
         const val = gray[gRow + x];
 
-        // Soft linear ramp: 0 = ink (foreground), 1 = paper (background)
-        let paper = (val - cut) * invBand + 0.5;
-        if (paper <= 0) paper = 0;
-        else if (paper >= 1) paper = 1;
-
-        // Avoid turning pure dark shadows/flat paper into noisy speckles
-        if (localMean < 24 && val < 30) {
-          paper = 1;
+        let paper;
+        if (isLightText) {
+          // Bright-on-dark polarity (e.g., laser-etched IC markings / dark PCB silkscreen)
+          const cut = localMean * tFactor + 4;
+          paper = (cut - val) * invBand + 0.5;
+          if (paper <= 0) paper = 0;
+          else if (paper >= 1) paper = 1;
+          // Suppress dark-field sensor noise without erasing bright markings
+          if (val < 22 && (val - localMean) < 10) {
+            paper = 1;
+          }
+        } else {
+          // Dark-on-light polarity (e.g., medicine bags / paper print)
+          const cut = localMean * tFactor;
+          paper = (val - cut) * invBand + 0.5;
+          if (paper <= 0) paper = 0;
+          else if (paper >= 1) paper = 1;
+          // Avoid turning pure dark shadows/flat paper into noisy speckles
+          if (localMean < 24 && val < 30) {
+            paper = 1;
+          }
         }
 
         dst[p] = fgR + dR * paper;
@@ -2765,6 +2867,19 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         dst[p + 3] = 255;
       }
     }
+  }
+
+  /**
+   * Compute new pan offset so the point under (startAnchorX, startAnchorY) stays pinned
+   * to (newAnchorX, newAnchorY) while zooming from startZoom to newZoom around stage center.
+   */
+  function computeZoomAtAnchor(startZoom, startPanX, startPanY, startAnchorX, startAnchorY, newZoom, newAnchorX, newAnchorY, centerX, centerY) {
+    const safeStart = startZoom > 0 ? startZoom : 1;
+    const clampedZoom = Math.max(1, Math.min(8, Number.isFinite(newZoom) ? newZoom : safeStart));
+    const ratio = clampedZoom / safeStart;
+    const panX = (newAnchorX - centerX) - ((startAnchorX - centerX) - startPanX) * ratio;
+    const panY = (newAnchorY - centerY) - ((startAnchorY - centerY) - startPanY) * ratio;
+    return { zoom: clampedZoom, panX, panY };
   }
 
   /**
@@ -2789,6 +2904,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     analyzeFrame,
     createStabilityTracker,
     applyReadingFilter,
+    computeZoomAtAnchor,
     clampView
   };
 
@@ -2808,7 +2924,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   const ARC_CIRCUMFERENCE = 213.63; // 2 * Math.PI * 34
   const SAMPLE_W = 192;
   const SAMPLE_H = 144;
-  const RING_SLOTS = 5;
+  const ANALYZE_INTERVAL_MS = 48; // ~20Hz regardless of 60Hz/120Hz display refresh rate
 
   // --- Safe persistence helpers (only getItem/setItem/removeItem for archive isolation) ---
   function readStorage(key) {
@@ -2827,7 +2943,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       sensitivity: 'balanced',
       contrast: 'standard',
       showMetrics: false,
-      filter: 'natural'
+      filter: 'natural',
+      polarity: 'dark-on-light'
     };
     const raw = readStorage(STORAGE_PREFS);
     if (!raw) return defaults;
@@ -2839,7 +2956,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         sensitivity: Object.hasOwn(Optics.SENSITIVITY_PRESETS, parsed.sensitivity) ? parsed.sensitivity : defaults.sensitivity,
         contrast: Object.hasOwn(Optics.FILTER_STRENGTHS, parsed.contrast) ? parsed.contrast : defaults.contrast,
         showMetrics: typeof parsed.showMetrics === 'boolean' ? parsed.showMetrics : defaults.showMetrics,
-        filter: ['natural', 'bw', 'yellow'].includes(parsed.filter) ? parsed.filter : defaults.filter
+        filter: ['natural', 'bw', 'yellow'].includes(parsed.filter) ? parsed.filter : defaults.filter,
+        polarity: ['dark-on-light', 'light-on-dark'].includes(parsed.polarity) ? parsed.polarity : defaults.polarity
       };
     } catch {
       return defaults;
@@ -2873,7 +2991,9 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   const startCameraBtn = el('startCamera');
   const openImageBtn = el('openImage');
   const subOpenImageBtn = el('subOpenImage');
+  const frozenOpenImageBtn = el('frozenOpenImage');
   const fileInput = el('fileInput');
+  const controlsDock = el('controlsDock');
   const switchCamBtn = el('switchCam');
   const stopCamBtn = el('stopCam');
   const liveSub = el('liveSub');
@@ -2886,6 +3006,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   const lightBtn = el('lightBtn');
   const zoomOutBtn = el('zoomOut');
   const zoomInBtn = el('zoomIn');
+  const polarityBtn = el('polarityBtn');
   const rotateBtn = el('rotateBtn');
   const filterBtns = [el('filterNatural'), el('filterBw'), el('filterYellow')];
   const copyShareBtn = el('copyShare');
@@ -2905,6 +3026,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   let facingMode = 'environment';
   let torchSupported = false;
   let torchOn = false;
+  let torchBeforeFreeze = false;
   let screenLightOn = false;
   let hasMultipleCameras = false;
   let isFrozen = false;
@@ -2914,19 +3036,23 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   let lastSharpness = 0;
 
   let rafId = 0;
-  let analyzeTick = 0;
+  let lastAnalyzeAt = 0;
   let prevGray = null;
   let curGray = new Uint8Array(SAMPLE_W * SAMPLE_H);
   const tracker = Optics.createStabilityTracker(prefs.sensitivity);
 
-  // Offscreen sampling & rolling candidate buffer (kept purely in RAM)
+  // Offscreen sampling & dedicated two-slot best/recent frame buffers (kept purely in RAM)
   const sampleCanvas = document.createElement('canvas');
   sampleCanvas.width = SAMPLE_W;
   sampleCanvas.height = SAMPLE_H;
   const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-  const candidateFrames = [];
-  let ringCursor = 0;
+  function createFrameSlot() {
+    const canvas = document.createElement('canvas');
+    return { canvas, ctx: canvas.getContext('2d'), sharpness: 0, at: 0 };
+  }
+  const bestFrame = createFrameSlot();
+  const recentFrame = createFrameSlot();
 
   // Source frame (original pixels, unrotated) & cached filtered bitmap
   const rawCanvas = document.createElement('canvas');
@@ -2935,6 +3061,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   const filteredCtx = filteredCanvas.getContext('2d');
   let filteredModeCache = '';
   let filteredStrengthCache = '';
+  let filteredPolarityCache = '';
   let filteredVersion = 0;
   let rawVersion = 0;
 
@@ -2977,10 +3104,21 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   function showToast(keyOrText, isRaw) {
     const text = isRaw ? keyOrText : t(keyOrText);
     toastEl.textContent = text;
+    try {
+      if (typeof toastEl.showPopover === 'function') {
+        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+        toastEl.showPopover();
+      }
+    } catch {}
     toastEl.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('show');
+      try {
+        if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
+          toastEl.hidePopover();
+        }
+      } catch {}
       toastTimer = 0;
     }, 1800);
   }
@@ -2997,7 +3135,11 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       const node = el(id);
       if (node) node.setAttribute('aria-label', t(id));
     }
+    polarityBtn.setAttribute('aria-label', t('polarityLabel'));
+    polarityBtn.title = t('polarityLabel');
     rotateBtn.setAttribute('aria-label', t('rotateLabel'));
+    frozenOpenImageBtn.setAttribute('aria-label', t('loadPhoto'));
+    frozenOpenImageBtn.title = t('loadPhoto');
     zoomInBtn.setAttribute('aria-label', t('zoomIn'));
     zoomOutBtn.setAttribute('aria-label', t('zoomOut'));
     zoomResetBtn.setAttribute('aria-label', t('zoomReset'));
@@ -3070,12 +3212,22 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       });
   }
 
+  function clearFrameSlot(slot, releaseMemory) {
+    slot.sharpness = 0;
+    slot.at = 0;
+    if (releaseMemory) {
+      slot.canvas.width = 0;
+      slot.canvas.height = 0;
+    }
+  }
+
   function stopCamera(keepFrozen) {
     stopAnalysisLoop();
     if (torchOn && videoTrack) {
       videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
     }
     torchOn = false;
+    torchBeforeFreeze = false;
     torchSupported = false;
     if (stream) {
       for (const track of stream.getTracks()) {
@@ -3086,8 +3238,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     videoTrack = null;
     try { videoEl.srcObject = null; } catch {}
     prevGray = null;
-    candidateFrames.length = 0;
-    ringCursor = 0;
+    clearFrameSlot(bestFrame, true);
+    clearFrameSlot(recentFrame, true);
 
     if (!keepFrozen) {
       isFrozen = false;
@@ -3155,24 +3307,18 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     }
   }
 
-  // --- Rolling candidate frame cache & Laplacian sharpness loop ---
-  function captureFrameToBuffer(slotIndex, sharpness) {
+  // --- Dedicated two-slot frame cache & time-throttled Laplacian sharpness loop ---
+  function captureVideoToSlot(slot, sharpness, now) {
     const vw = videoEl.videoWidth;
     const vh = videoEl.videoHeight;
     if (!vw || !vh) return;
-    let slot = candidateFrames[slotIndex];
-    if (!slot) {
-      const canvas = document.createElement('canvas');
-      slot = { canvas, ctx: canvas.getContext('2d'), sharpness: 0, at: 0 };
-      candidateFrames[slotIndex] = slot;
-    }
     if (slot.canvas.width !== vw || slot.canvas.height !== vh) {
       slot.canvas.width = vw;
       slot.canvas.height = vh;
     }
     slot.ctx.drawImage(videoEl, 0, 0, vw, vh);
     slot.sharpness = sharpness;
-    slot.at = performance.now();
+    slot.at = now;
   }
 
   function updateReticle(progress, state) {
@@ -3183,7 +3329,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 
   function startAnalysisLoop() {
     stopAnalysisLoop();
-    analyzeTick = 0;
+    lastAnalyzeAt = 0;
 
     const loop = now => {
       if (!stream || isFrozen || document.hidden) {
@@ -3192,9 +3338,9 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       }
       rafId = requestAnimationFrame(loop);
 
-      // Run sharpness sampling roughly every 3rd animation frame (~20Hz) for cool battery usage
-      analyzeTick++;
-      if (analyzeTick % 2 !== 0) return;
+      // Time-based throttle (~20Hz) so 120Hz displays do not burn battery
+      if (lastAnalyzeAt && (now - lastAnalyzeAt) < ANALYZE_INTERVAL_MS) return;
+      lastAnalyzeAt = now;
 
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
@@ -3221,6 +3367,9 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       }
 
       if (!prefs.autoFreeze) {
+        if ((now - recentFrame.at) >= 160 && metrics.sharpness > 20) {
+          captureVideoToSlot(recentFrame, metrics.sharpness, now);
+        }
         updateReticle(0, 'manual');
         cameraStatusKey = 'stateLive';
         cameraStateKind = 'live';
@@ -3229,15 +3378,18 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
         return;
       }
 
-      const slotIndex = ringCursor % RING_SLOTS;
-      const res = tracker.step(metrics, now, slotIndex);
+      const res = tracker.step(metrics, now, 0);
 
       if (res.state === 'holding' || res.state === 'locked') {
-        captureFrameToBuffer(slotIndex, metrics.sharpness);
-        ringCursor++;
-      } else if (analyzeTick % 6 === 0 && metrics.sharpness > 20) {
-        captureFrameToBuffer(slotIndex, metrics.sharpness);
-        ringCursor++;
+        // Dedicated bestFrame slot is ONLY overwritten when sharpness sets a new peak
+        if (res.isNewBest || bestFrame.at === 0) {
+          captureVideoToSlot(bestFrame, metrics.sharpness, now);
+        }
+      } else {
+        clearFrameSlot(bestFrame, false);
+        if ((now - recentFrame.at) >= 160 && metrics.sharpness > 20) {
+          captureVideoToSlot(recentFrame, metrics.sharpness, now);
+        }
       }
 
       updateReticle(res.progress, res.state);
@@ -3263,7 +3415,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       statusLabel.textContent = t(cameraStatusKey);
 
       if (res.shouldFreeze) {
-        triggerFreeze(res.bestSlot, true);
+        triggerFreeze(true);
       }
     };
 
@@ -3286,26 +3438,27 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     rawVersion++;
     filteredModeCache = '';
     filteredStrengthCache = '';
+    filteredPolarityCache = '';
   }
 
-  function triggerFreeze(preferredSlot, fromAuto) {
+  function triggerFreeze(fromAuto) {
     if (!stream && !isPhotoSource) return;
 
     let source = null;
     let w = 0;
     let h = 0;
 
-    if (fromAuto && preferredSlot >= 0 && candidateFrames[preferredSlot]?.canvas?.width > 0) {
-      source = candidateFrames[preferredSlot].canvas;
+    if (fromAuto && bestFrame.at > 0 && bestFrame.canvas.width > 0) {
+      source = bestFrame.canvas;
       w = source.width;
       h = source.height;
     } else if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
       // For manual tap, pick sharpest recent candidate if captured within last 380ms
       const now = performance.now();
       let best = null;
-      for (const item of candidateFrames) {
-        if (item && item.canvas.width > 0 && (now - item.at) < 380) {
-          if (!best || item.sharpness > best.sharpness) best = item;
+      for (const slot of [bestFrame, recentFrame]) {
+        if (slot.at > 0 && slot.canvas.width > 0 && (now - slot.at) < 380) {
+          if (!best || slot.sharpness > best.sharpness) best = slot;
         }
       }
       if (best) {
@@ -3323,6 +3476,13 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 
     copyIntoRaw(source, w, h);
     stopAnalysisLoop();
+    // Temporarily turn off glaring rear LED while reading; restored on retake
+    if (torchOn) {
+      torchBeforeFreeze = true;
+      setTorch(false).then(() => updateUIState());
+    } else {
+      torchBeforeFreeze = false;
+    }
     isFrozen = true;
     isPhotoSource = false;
     rotationDeg = 0;
@@ -3344,17 +3504,24 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     panY = 0;
     rotationDeg = 0;
     prevGray = null;
-    candidateFrames.length = 0;
-    ringCursor = 0;
+    clearFrameSlot(bestFrame, false);
+    clearFrameSlot(recentFrame, false);
     updateReticle(0, 'aiming');
 
     if (stream) {
       cameraStatusKey = 'stateLive';
       cameraStateKind = 'live';
       tracker.reset(performance.now(), 650);
+      if (torchBeforeFreeze && torchSupported) {
+        torchBeforeFreeze = false;
+        setTorch(true).then(() => updateUIState());
+      } else {
+        torchBeforeFreeze = false;
+      }
       updateUIState();
       startAnalysisLoop();
     } else {
+      torchBeforeFreeze = false;
       isPhotoSource = false;
       startCamera();
     }
@@ -3404,6 +3571,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       filteredVersion === rawVersion &&
       filteredModeCache === prefs.filter &&
       filteredStrengthCache === prefs.contrast &&
+      filteredPolarityCache === prefs.polarity &&
       filteredCanvas.width === rw &&
       filteredCanvas.height === rh
     ) {
@@ -3418,13 +3586,14 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     } else {
       const srcData = rawCtx.getImageData(0, 0, rw, rh);
       const dstData = filteredCtx.createImageData(rw, rh);
-      Optics.applyReadingFilter(srcData.data, dstData.data, rw, rh, prefs.filter, prefs.contrast);
+      Optics.applyReadingFilter(srcData.data, dstData.data, rw, rh, prefs.filter, prefs.contrast, prefs.polarity);
       filteredCtx.putImageData(dstData, 0, 0);
     }
 
     filteredVersion = rawVersion;
     filteredModeCache = prefs.filter;
     filteredStrengthCache = prefs.contrast;
+    filteredPolarityCache = prefs.polarity;
     return true;
   }
 
@@ -3477,10 +3646,12 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     mainEl.dataset.mode = mode;
 
     const liveRunning = Boolean(stream) && !isFrozen;
+    const isIdle = !liveRunning && !isFrozen;
     videoEl.hidden = !liveRunning;
     frozenCanvas.hidden = !isFrozen;
     reticleEl.hidden = !liveRunning || !prefs.autoFreeze;
-    fallbackCard.hidden = liveRunning || isFrozen;
+    fallbackCard.hidden = !isIdle;
+    controlsDock.hidden = isIdle;
 
     liveSub.hidden = isFrozen;
     frozenSub.hidden = !isFrozen;
@@ -3489,6 +3660,11 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     switchCamBtn.hidden = !hasMultipleCameras || !stream || isFrozen;
     subOpenImageBtn.hidden = !liveRunning;
     stopCamBtn.hidden = !stream || isFrozen;
+    frozenOpenImageBtn.hidden = !(isFrozen && isPhotoSource);
+
+    const lightPolarity = prefs.polarity === 'light-on-dark' && prefs.filter !== 'natural';
+    polarityBtn.classList.toggle('active', lightPolarity);
+    polarityBtn.setAttribute('aria-pressed', String(lightPolarity));
 
     zoomResetBtn.hidden = !isFrozen;
     metricValue.hidden = !prefs.showMetrics || isFrozen || !liveRunning;
@@ -3539,6 +3715,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 
   openImageBtn.onclick = () => fileInput.click();
   subOpenImageBtn.onclick = () => fileInput.click();
+  frozenOpenImageBtn.onclick = () => fileInput.click();
   fileInput.onchange = () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = '';
@@ -3562,7 +3739,7 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
 
   shutterBtn.onclick = () => {
     if (isFrozen) unfreeze();
-    else if (stream) triggerFreeze(-1, false);
+    else if (stream) triggerFreeze(false);
   };
 
   lightBtn.onclick = async () => {
@@ -3600,6 +3777,22 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     };
   }
 
+  function togglePolarity() {
+    if (!isFrozen) return;
+    if (prefs.filter === 'natural') {
+      prefs.filter = 'yellow';
+      prefs.polarity = 'light-on-dark';
+    } else {
+      prefs.polarity = prefs.polarity === 'light-on-dark' ? 'dark-on-light' : 'light-on-dark';
+    }
+    savePrefs();
+    updateUIState();
+    renderFrozen();
+    showToast(prefs.polarity === 'light-on-dark' ? 'polarityLightOnDark' : 'polarityDarkOnLight');
+  }
+
+  polarityBtn.onclick = togglePolarity;
+
   rotateBtn.onclick = () => {
     if (!isFrozen) return;
     rotationDeg = (rotationDeg + 90) % 360;
@@ -3632,14 +3825,17 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     if (pointers.size === 1) {
       dragLastX = e.clientX;
       dragLastY = e.clientY;
-      // Double-tap quick toggle 1x <-> 2.5x
+      // Double-tap quick toggle 1x <-> 2.5x pinned to tapped point
       const now = performance.now();
       if (now - lastTapTime < 280) {
         if (zoom < 1.3) {
           const rect = stageEl.getBoundingClientRect();
-          zoom = 2.5;
-          panX = (rect.left + rect.width / 2 - e.clientX) * 0.9;
-          panY = (rect.top + rect.height / 2 - e.clientY) * 0.9;
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const anchored = Optics.computeZoomAtAnchor(zoom, panX, panY, e.clientX, e.clientY, 2.5, e.clientX, e.clientY, cx, cy);
+          zoom = anchored.zoom;
+          panX = anchored.panX;
+          panY = anchored.panY;
         } else {
           zoom = 1;
           panX = 0;
@@ -3680,9 +3876,14 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
-      zoom = pinchStartZoom * (dist / pinchStartDist);
-      panX = panStartX + (midX - pinchMidX);
-      panY = panStartY + (midY - pinchMidY);
+      const rect = stageEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const targetZoom = pinchStartZoom * (dist / pinchStartDist);
+      const anchored = Optics.computeZoomAtAnchor(pinchStartZoom, panStartX, panStartY, pinchMidX, pinchMidY, targetZoom, midX, midY, cx, cy);
+      zoom = anchored.zoom;
+      panX = anchored.panX;
+      panY = anchored.panY;
       renderFrozen();
     }
   });
@@ -3702,9 +3903,62 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
     if (!isFrozen) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    zoom *= factor;
+    const rect = stageEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const anchored = Optics.computeZoomAtAnchor(zoom, panX, panY, e.clientX, e.clientY, zoom * factor, e.clientX, e.clientY, cx, cy);
+    zoom = anchored.zoom;
+    panX = anchored.panX;
+    panY = anchored.panY;
     renderFrozen();
   }, { passive: false });
+
+  // --- Desktop keyboard shortcuts ---
+  document.addEventListener('keydown', e => {
+    if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    if ((e.key === ' ' || e.key === 'Enter') && tag !== 'BUTTON' && tag !== 'A') {
+      if (isFrozen) {
+        e.preventDefault();
+        unfreeze();
+      } else if (stream) {
+        e.preventDefault();
+        triggerFreeze(false);
+      }
+      return;
+    }
+    if (!isFrozen) return;
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      adjustZoom(1.35);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      adjustZoom(1 / 1.35);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      renderFrozen();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      rotateBtn.click();
+    } else if (e.key === '1') {
+      e.preventDefault();
+      filterBtns[0].click();
+    } else if (e.key === '2') {
+      e.preventDefault();
+      filterBtns[1].click();
+    } else if (e.key === '3') {
+      e.preventDefault();
+      filterBtns[2].click();
+    } else if (e.key === 'i' || e.key === 'I') {
+      e.preventDefault();
+      togglePolarity();
+    }
+  });
 
   // --- Help & preferences ---
   el('help').onclick = () => dialog.showModal();
@@ -3757,8 +4011,8 @@ if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, d
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       stopAnalysisLoop();
-      if (stream && !isFrozen) {
-        stopCamera(false);
+      if (stream) {
+        stopCamera(isFrozen);
       }
     }
   });

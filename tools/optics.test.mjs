@@ -67,22 +67,33 @@ test('stability tracker holds for 500ms and picks the sharpest slot in rolling w
   assert.equal(dark.state, 'dark');
   assert.equal(dark.shouldFreeze, false);
 
-  // Stable sharp sequence picks slot 2 (sharpest)
+  // Stable sharp sequence picks slot 2 (sharpest) and flags isNewBest only on peaks
   const r0 = tracker.step({ sharpness: 120, motion: 1, meanLuma: 140 }, 1000, 0);
   assert.equal(r0.state, 'holding');
   assert.equal(r0.shouldFreeze, false);
+  assert.equal(r0.isNewBest, true);
 
   const r1 = tracker.step({ sharpness: 240, motion: 1.5, meanLuma: 140 }, 1200, 1);
   assert.equal(r1.bestSlot, 1);
+  assert.equal(r1.isNewBest, true);
 
   const r2 = tracker.step({ sharpness: 390, motion: 1.2, meanLuma: 140 }, 1350, 2);
   assert.equal(r2.bestSlot, 2);
   assert.equal(r2.shouldFreeze, false);
+  assert.equal(r2.isNewBest, true);
 
-  const r3 = tracker.step({ sharpness: 260, motion: 1.1, meanLuma: 140 }, 1510, 3);
+  // Many subsequent softer frames must NOT set isNewBest (prevents overwriting dedicated bestFrame)
+  for (let i = 0; i < 10; i++) {
+    const softer = tracker.step({ sharpness: 260, motion: 1.1, meanLuma: 140 }, 1360 + i * 10, 3 + i);
+    assert.equal(softer.isNewBest, false);
+    assert.equal(softer.bestSlot, 2);
+  }
+
+  const r3 = tracker.step({ sharpness: 260, motion: 1.1, meanLuma: 140 }, 1510, 13);
   assert.equal(r3.shouldFreeze, true);
   assert.equal(r3.state, 'locked');
   assert.equal(r3.bestSlot, 2, 'must pick the peak sharpness slot from the hold window');
+  assert.equal(r3.isNewBest, false);
 
   // Shake resets progress
   tracker.reset(2000, 0);
@@ -122,6 +133,52 @@ test('adaptive reading filters handle uneven shadow without blacking out text', 
   const amberInkIdx = (22 * w + 15) * 4;
   assert.ok(amber[amberBgIdx] < 30 && amber[amberBgIdx + 1] < 30, 'amber mode background is near black');
   assert.ok(amber[amberInkIdx] > 230 && amber[amberInkIdx + 1] > 190 && amber[amberInkIdx + 2] < 100, 'amber mode text is vivid yellow');
+});
+
+test('light-on-dark polarity extracts bright IC silkscreen on dark chips under uneven lighting', () => {
+  const w = 64, h = 48;
+  const src = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      // Dark IC body: left slightly lit (42), right darker (20), bright laser markings at y=20..24
+      const chipBg = x < w / 2 ? 42 : 20;
+      const isMarking = y >= 20 && y <= 24 && x >= 10 && x <= 54;
+      const v = isMarking ? (x < w / 2 ? 155 : 88) : chipBg;
+      const p = (y * w + x) * 4;
+      src[p] = src[p + 1] = src[p + 2] = v;
+      src[p + 3] = 255;
+    }
+  }
+
+  const bw = new Uint8ClampedArray(src.length);
+  Optics.applyReadingFilter(src, bw, w, h, 'bw', 'standard', 'light-on-dark');
+  const leftBg = bw[(10 * w + 12) * 4];
+  const leftMark = bw[(22 * w + 15) * 4];
+  const rightBg = bw[(10 * w + 50) * 4];
+  const rightMark = bw[(22 * w + 48) * 4];
+  assert.ok(leftBg > 220 && leftMark < 40, 'bright IC text maps to dark ink on white paper in B/W');
+  assert.ok(rightBg > 220 && rightMark < 40, 'dimmer shadowed IC text also maps cleanly in B/W');
+
+  const amber = new Uint8ClampedArray(src.length);
+  Optics.applyReadingFilter(src, amber, w, h, 'yellow', 'standard', 'light-on-dark');
+  const amberBgIdx = (10 * w + 12) * 4;
+  const amberMarkIdx = (22 * w + 15) * 4;
+  assert.ok(amber[amberBgIdx] < 30 && amber[amberBgIdx + 1] < 30, 'IC chip body stays dark in Amber mode');
+  assert.ok(amber[amberMarkIdx] > 230 && amber[amberMarkIdx + 1] > 190 && amber[amberMarkIdx + 2] < 100, 'IC markings glow vivid amber');
+});
+
+test('computeZoomAtAnchor keeps the pinched or double-tapped point stationary', () => {
+  // Stage center (200, 300), double-tap at (300, 300) zooming 1x -> 2.5x
+  const dt = Optics.computeZoomAtAnchor(1, 0, 0, 300, 300, 2.5, 300, 300, 200, 300);
+  assert.equal(dt.zoom, 2.5);
+  assert.equal(dt.panX, -150);
+  assert.equal(dt.panY, 0);
+
+  // Pinch starting at midpoint (250, 300) with pan (0, 0) at 1x, zooming to 2x while shifting midpoint to (270, 310)
+  const pinch = Optics.computeZoomAtAnchor(1, 0, 0, 250, 300, 2, 270, 310, 200, 300);
+  assert.equal(pinch.zoom, 2);
+  assert.equal(pinch.panX, -30); // (270-200) - (250-200)*2 = 70 - 100 = -30
+  assert.equal(pinch.panY, 10);  // (310-300) - (300-300)*2 = 10
 });
 
 test('clampView constrains zoom and resets pan at 1x', () => {

@@ -9,7 +9,7 @@
   const ARC_CIRCUMFERENCE = 213.63; // 2 * Math.PI * 34
   const SAMPLE_W = 192;
   const SAMPLE_H = 144;
-  const RING_SLOTS = 5;
+  const ANALYZE_INTERVAL_MS = 48; // ~20Hz regardless of 60Hz/120Hz display refresh rate
 
   // --- Safe persistence helpers (only getItem/setItem/removeItem for archive isolation) ---
   function readStorage(key) {
@@ -28,7 +28,8 @@
       sensitivity: 'balanced',
       contrast: 'standard',
       showMetrics: false,
-      filter: 'natural'
+      filter: 'natural',
+      polarity: 'dark-on-light'
     };
     const raw = readStorage(STORAGE_PREFS);
     if (!raw) return defaults;
@@ -40,7 +41,8 @@
         sensitivity: Object.hasOwn(Optics.SENSITIVITY_PRESETS, parsed.sensitivity) ? parsed.sensitivity : defaults.sensitivity,
         contrast: Object.hasOwn(Optics.FILTER_STRENGTHS, parsed.contrast) ? parsed.contrast : defaults.contrast,
         showMetrics: typeof parsed.showMetrics === 'boolean' ? parsed.showMetrics : defaults.showMetrics,
-        filter: ['natural', 'bw', 'yellow'].includes(parsed.filter) ? parsed.filter : defaults.filter
+        filter: ['natural', 'bw', 'yellow'].includes(parsed.filter) ? parsed.filter : defaults.filter,
+        polarity: ['dark-on-light', 'light-on-dark'].includes(parsed.polarity) ? parsed.polarity : defaults.polarity
       };
     } catch {
       return defaults;
@@ -74,7 +76,9 @@
   const startCameraBtn = el('startCamera');
   const openImageBtn = el('openImage');
   const subOpenImageBtn = el('subOpenImage');
+  const frozenOpenImageBtn = el('frozenOpenImage');
   const fileInput = el('fileInput');
+  const controlsDock = el('controlsDock');
   const switchCamBtn = el('switchCam');
   const stopCamBtn = el('stopCam');
   const liveSub = el('liveSub');
@@ -87,6 +91,7 @@
   const lightBtn = el('lightBtn');
   const zoomOutBtn = el('zoomOut');
   const zoomInBtn = el('zoomIn');
+  const polarityBtn = el('polarityBtn');
   const rotateBtn = el('rotateBtn');
   const filterBtns = [el('filterNatural'), el('filterBw'), el('filterYellow')];
   const copyShareBtn = el('copyShare');
@@ -106,6 +111,7 @@
   let facingMode = 'environment';
   let torchSupported = false;
   let torchOn = false;
+  let torchBeforeFreeze = false;
   let screenLightOn = false;
   let hasMultipleCameras = false;
   let isFrozen = false;
@@ -115,19 +121,23 @@
   let lastSharpness = 0;
 
   let rafId = 0;
-  let analyzeTick = 0;
+  let lastAnalyzeAt = 0;
   let prevGray = null;
   let curGray = new Uint8Array(SAMPLE_W * SAMPLE_H);
   const tracker = Optics.createStabilityTracker(prefs.sensitivity);
 
-  // Offscreen sampling & rolling candidate buffer (kept purely in RAM)
+  // Offscreen sampling & dedicated two-slot best/recent frame buffers (kept purely in RAM)
   const sampleCanvas = document.createElement('canvas');
   sampleCanvas.width = SAMPLE_W;
   sampleCanvas.height = SAMPLE_H;
   const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-  const candidateFrames = [];
-  let ringCursor = 0;
+  function createFrameSlot() {
+    const canvas = document.createElement('canvas');
+    return { canvas, ctx: canvas.getContext('2d'), sharpness: 0, at: 0 };
+  }
+  const bestFrame = createFrameSlot();
+  const recentFrame = createFrameSlot();
 
   // Source frame (original pixels, unrotated) & cached filtered bitmap
   const rawCanvas = document.createElement('canvas');
@@ -136,6 +146,7 @@
   const filteredCtx = filteredCanvas.getContext('2d');
   let filteredModeCache = '';
   let filteredStrengthCache = '';
+  let filteredPolarityCache = '';
   let filteredVersion = 0;
   let rawVersion = 0;
 
@@ -178,10 +189,21 @@
   function showToast(keyOrText, isRaw) {
     const text = isRaw ? keyOrText : t(keyOrText);
     toastEl.textContent = text;
+    try {
+      if (typeof toastEl.showPopover === 'function') {
+        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+        toastEl.showPopover();
+      }
+    } catch {}
     toastEl.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('show');
+      try {
+        if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
+          toastEl.hidePopover();
+        }
+      } catch {}
       toastTimer = 0;
     }, 1800);
   }
@@ -198,7 +220,11 @@
       const node = el(id);
       if (node) node.setAttribute('aria-label', t(id));
     }
+    polarityBtn.setAttribute('aria-label', t('polarityLabel'));
+    polarityBtn.title = t('polarityLabel');
     rotateBtn.setAttribute('aria-label', t('rotateLabel'));
+    frozenOpenImageBtn.setAttribute('aria-label', t('loadPhoto'));
+    frozenOpenImageBtn.title = t('loadPhoto');
     zoomInBtn.setAttribute('aria-label', t('zoomIn'));
     zoomOutBtn.setAttribute('aria-label', t('zoomOut'));
     zoomResetBtn.setAttribute('aria-label', t('zoomReset'));
@@ -271,12 +297,22 @@
       });
   }
 
+  function clearFrameSlot(slot, releaseMemory) {
+    slot.sharpness = 0;
+    slot.at = 0;
+    if (releaseMemory) {
+      slot.canvas.width = 0;
+      slot.canvas.height = 0;
+    }
+  }
+
   function stopCamera(keepFrozen) {
     stopAnalysisLoop();
     if (torchOn && videoTrack) {
       videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
     }
     torchOn = false;
+    torchBeforeFreeze = false;
     torchSupported = false;
     if (stream) {
       for (const track of stream.getTracks()) {
@@ -287,8 +323,8 @@
     videoTrack = null;
     try { videoEl.srcObject = null; } catch {}
     prevGray = null;
-    candidateFrames.length = 0;
-    ringCursor = 0;
+    clearFrameSlot(bestFrame, true);
+    clearFrameSlot(recentFrame, true);
 
     if (!keepFrozen) {
       isFrozen = false;
@@ -356,24 +392,18 @@
     }
   }
 
-  // --- Rolling candidate frame cache & Laplacian sharpness loop ---
-  function captureFrameToBuffer(slotIndex, sharpness) {
+  // --- Dedicated two-slot frame cache & time-throttled Laplacian sharpness loop ---
+  function captureVideoToSlot(slot, sharpness, now) {
     const vw = videoEl.videoWidth;
     const vh = videoEl.videoHeight;
     if (!vw || !vh) return;
-    let slot = candidateFrames[slotIndex];
-    if (!slot) {
-      const canvas = document.createElement('canvas');
-      slot = { canvas, ctx: canvas.getContext('2d'), sharpness: 0, at: 0 };
-      candidateFrames[slotIndex] = slot;
-    }
     if (slot.canvas.width !== vw || slot.canvas.height !== vh) {
       slot.canvas.width = vw;
       slot.canvas.height = vh;
     }
     slot.ctx.drawImage(videoEl, 0, 0, vw, vh);
     slot.sharpness = sharpness;
-    slot.at = performance.now();
+    slot.at = now;
   }
 
   function updateReticle(progress, state) {
@@ -384,7 +414,7 @@
 
   function startAnalysisLoop() {
     stopAnalysisLoop();
-    analyzeTick = 0;
+    lastAnalyzeAt = 0;
 
     const loop = now => {
       if (!stream || isFrozen || document.hidden) {
@@ -393,9 +423,9 @@
       }
       rafId = requestAnimationFrame(loop);
 
-      // Run sharpness sampling roughly every 3rd animation frame (~20Hz) for cool battery usage
-      analyzeTick++;
-      if (analyzeTick % 2 !== 0) return;
+      // Time-based throttle (~20Hz) so 120Hz displays do not burn battery
+      if (lastAnalyzeAt && (now - lastAnalyzeAt) < ANALYZE_INTERVAL_MS) return;
+      lastAnalyzeAt = now;
 
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
@@ -422,6 +452,9 @@
       }
 
       if (!prefs.autoFreeze) {
+        if ((now - recentFrame.at) >= 160 && metrics.sharpness > 20) {
+          captureVideoToSlot(recentFrame, metrics.sharpness, now);
+        }
         updateReticle(0, 'manual');
         cameraStatusKey = 'stateLive';
         cameraStateKind = 'live';
@@ -430,15 +463,18 @@
         return;
       }
 
-      const slotIndex = ringCursor % RING_SLOTS;
-      const res = tracker.step(metrics, now, slotIndex);
+      const res = tracker.step(metrics, now, 0);
 
       if (res.state === 'holding' || res.state === 'locked') {
-        captureFrameToBuffer(slotIndex, metrics.sharpness);
-        ringCursor++;
-      } else if (analyzeTick % 6 === 0 && metrics.sharpness > 20) {
-        captureFrameToBuffer(slotIndex, metrics.sharpness);
-        ringCursor++;
+        // Dedicated bestFrame slot is ONLY overwritten when sharpness sets a new peak
+        if (res.isNewBest || bestFrame.at === 0) {
+          captureVideoToSlot(bestFrame, metrics.sharpness, now);
+        }
+      } else {
+        clearFrameSlot(bestFrame, false);
+        if ((now - recentFrame.at) >= 160 && metrics.sharpness > 20) {
+          captureVideoToSlot(recentFrame, metrics.sharpness, now);
+        }
       }
 
       updateReticle(res.progress, res.state);
@@ -464,7 +500,7 @@
       statusLabel.textContent = t(cameraStatusKey);
 
       if (res.shouldFreeze) {
-        triggerFreeze(res.bestSlot, true);
+        triggerFreeze(true);
       }
     };
 
@@ -487,26 +523,27 @@
     rawVersion++;
     filteredModeCache = '';
     filteredStrengthCache = '';
+    filteredPolarityCache = '';
   }
 
-  function triggerFreeze(preferredSlot, fromAuto) {
+  function triggerFreeze(fromAuto) {
     if (!stream && !isPhotoSource) return;
 
     let source = null;
     let w = 0;
     let h = 0;
 
-    if (fromAuto && preferredSlot >= 0 && candidateFrames[preferredSlot]?.canvas?.width > 0) {
-      source = candidateFrames[preferredSlot].canvas;
+    if (fromAuto && bestFrame.at > 0 && bestFrame.canvas.width > 0) {
+      source = bestFrame.canvas;
       w = source.width;
       h = source.height;
     } else if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
       // For manual tap, pick sharpest recent candidate if captured within last 380ms
       const now = performance.now();
       let best = null;
-      for (const item of candidateFrames) {
-        if (item && item.canvas.width > 0 && (now - item.at) < 380) {
-          if (!best || item.sharpness > best.sharpness) best = item;
+      for (const slot of [bestFrame, recentFrame]) {
+        if (slot.at > 0 && slot.canvas.width > 0 && (now - slot.at) < 380) {
+          if (!best || slot.sharpness > best.sharpness) best = slot;
         }
       }
       if (best) {
@@ -524,6 +561,13 @@
 
     copyIntoRaw(source, w, h);
     stopAnalysisLoop();
+    // Temporarily turn off glaring rear LED while reading; restored on retake
+    if (torchOn) {
+      torchBeforeFreeze = true;
+      setTorch(false).then(() => updateUIState());
+    } else {
+      torchBeforeFreeze = false;
+    }
     isFrozen = true;
     isPhotoSource = false;
     rotationDeg = 0;
@@ -545,17 +589,24 @@
     panY = 0;
     rotationDeg = 0;
     prevGray = null;
-    candidateFrames.length = 0;
-    ringCursor = 0;
+    clearFrameSlot(bestFrame, false);
+    clearFrameSlot(recentFrame, false);
     updateReticle(0, 'aiming');
 
     if (stream) {
       cameraStatusKey = 'stateLive';
       cameraStateKind = 'live';
       tracker.reset(performance.now(), 650);
+      if (torchBeforeFreeze && torchSupported) {
+        torchBeforeFreeze = false;
+        setTorch(true).then(() => updateUIState());
+      } else {
+        torchBeforeFreeze = false;
+      }
       updateUIState();
       startAnalysisLoop();
     } else {
+      torchBeforeFreeze = false;
       isPhotoSource = false;
       startCamera();
     }
@@ -605,6 +656,7 @@
       filteredVersion === rawVersion &&
       filteredModeCache === prefs.filter &&
       filteredStrengthCache === prefs.contrast &&
+      filteredPolarityCache === prefs.polarity &&
       filteredCanvas.width === rw &&
       filteredCanvas.height === rh
     ) {
@@ -619,13 +671,14 @@
     } else {
       const srcData = rawCtx.getImageData(0, 0, rw, rh);
       const dstData = filteredCtx.createImageData(rw, rh);
-      Optics.applyReadingFilter(srcData.data, dstData.data, rw, rh, prefs.filter, prefs.contrast);
+      Optics.applyReadingFilter(srcData.data, dstData.data, rw, rh, prefs.filter, prefs.contrast, prefs.polarity);
       filteredCtx.putImageData(dstData, 0, 0);
     }
 
     filteredVersion = rawVersion;
     filteredModeCache = prefs.filter;
     filteredStrengthCache = prefs.contrast;
+    filteredPolarityCache = prefs.polarity;
     return true;
   }
 
@@ -678,10 +731,12 @@
     mainEl.dataset.mode = mode;
 
     const liveRunning = Boolean(stream) && !isFrozen;
+    const isIdle = !liveRunning && !isFrozen;
     videoEl.hidden = !liveRunning;
     frozenCanvas.hidden = !isFrozen;
     reticleEl.hidden = !liveRunning || !prefs.autoFreeze;
-    fallbackCard.hidden = liveRunning || isFrozen;
+    fallbackCard.hidden = !isIdle;
+    controlsDock.hidden = isIdle;
 
     liveSub.hidden = isFrozen;
     frozenSub.hidden = !isFrozen;
@@ -690,6 +745,11 @@
     switchCamBtn.hidden = !hasMultipleCameras || !stream || isFrozen;
     subOpenImageBtn.hidden = !liveRunning;
     stopCamBtn.hidden = !stream || isFrozen;
+    frozenOpenImageBtn.hidden = !(isFrozen && isPhotoSource);
+
+    const lightPolarity = prefs.polarity === 'light-on-dark' && prefs.filter !== 'natural';
+    polarityBtn.classList.toggle('active', lightPolarity);
+    polarityBtn.setAttribute('aria-pressed', String(lightPolarity));
 
     zoomResetBtn.hidden = !isFrozen;
     metricValue.hidden = !prefs.showMetrics || isFrozen || !liveRunning;
@@ -740,6 +800,7 @@
 
   openImageBtn.onclick = () => fileInput.click();
   subOpenImageBtn.onclick = () => fileInput.click();
+  frozenOpenImageBtn.onclick = () => fileInput.click();
   fileInput.onchange = () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = '';
@@ -763,7 +824,7 @@
 
   shutterBtn.onclick = () => {
     if (isFrozen) unfreeze();
-    else if (stream) triggerFreeze(-1, false);
+    else if (stream) triggerFreeze(false);
   };
 
   lightBtn.onclick = async () => {
@@ -801,6 +862,22 @@
     };
   }
 
+  function togglePolarity() {
+    if (!isFrozen) return;
+    if (prefs.filter === 'natural') {
+      prefs.filter = 'yellow';
+      prefs.polarity = 'light-on-dark';
+    } else {
+      prefs.polarity = prefs.polarity === 'light-on-dark' ? 'dark-on-light' : 'light-on-dark';
+    }
+    savePrefs();
+    updateUIState();
+    renderFrozen();
+    showToast(prefs.polarity === 'light-on-dark' ? 'polarityLightOnDark' : 'polarityDarkOnLight');
+  }
+
+  polarityBtn.onclick = togglePolarity;
+
   rotateBtn.onclick = () => {
     if (!isFrozen) return;
     rotationDeg = (rotationDeg + 90) % 360;
@@ -833,14 +910,17 @@
     if (pointers.size === 1) {
       dragLastX = e.clientX;
       dragLastY = e.clientY;
-      // Double-tap quick toggle 1x <-> 2.5x
+      // Double-tap quick toggle 1x <-> 2.5x pinned to tapped point
       const now = performance.now();
       if (now - lastTapTime < 280) {
         if (zoom < 1.3) {
           const rect = stageEl.getBoundingClientRect();
-          zoom = 2.5;
-          panX = (rect.left + rect.width / 2 - e.clientX) * 0.9;
-          panY = (rect.top + rect.height / 2 - e.clientY) * 0.9;
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const anchored = Optics.computeZoomAtAnchor(zoom, panX, panY, e.clientX, e.clientY, 2.5, e.clientX, e.clientY, cx, cy);
+          zoom = anchored.zoom;
+          panX = anchored.panX;
+          panY = anchored.panY;
         } else {
           zoom = 1;
           panX = 0;
@@ -881,9 +961,14 @@
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
-      zoom = pinchStartZoom * (dist / pinchStartDist);
-      panX = panStartX + (midX - pinchMidX);
-      panY = panStartY + (midY - pinchMidY);
+      const rect = stageEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const targetZoom = pinchStartZoom * (dist / pinchStartDist);
+      const anchored = Optics.computeZoomAtAnchor(pinchStartZoom, panStartX, panStartY, pinchMidX, pinchMidY, targetZoom, midX, midY, cx, cy);
+      zoom = anchored.zoom;
+      panX = anchored.panX;
+      panY = anchored.panY;
       renderFrozen();
     }
   });
@@ -903,9 +988,62 @@
     if (!isFrozen) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    zoom *= factor;
+    const rect = stageEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const anchored = Optics.computeZoomAtAnchor(zoom, panX, panY, e.clientX, e.clientY, zoom * factor, e.clientX, e.clientY, cx, cy);
+    zoom = anchored.zoom;
+    panX = anchored.panX;
+    panY = anchored.panY;
     renderFrozen();
   }, { passive: false });
+
+  // --- Desktop keyboard shortcuts ---
+  document.addEventListener('keydown', e => {
+    if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    if ((e.key === ' ' || e.key === 'Enter') && tag !== 'BUTTON' && tag !== 'A') {
+      if (isFrozen) {
+        e.preventDefault();
+        unfreeze();
+      } else if (stream) {
+        e.preventDefault();
+        triggerFreeze(false);
+      }
+      return;
+    }
+    if (!isFrozen) return;
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      adjustZoom(1.35);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      adjustZoom(1 / 1.35);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      renderFrozen();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      rotateBtn.click();
+    } else if (e.key === '1') {
+      e.preventDefault();
+      filterBtns[0].click();
+    } else if (e.key === '2') {
+      e.preventDefault();
+      filterBtns[1].click();
+    } else if (e.key === '3') {
+      e.preventDefault();
+      filterBtns[2].click();
+    } else if (e.key === 'i' || e.key === 'I') {
+      e.preventDefault();
+      togglePolarity();
+    }
+  });
 
   // --- Help & preferences ---
   el('help').onclick = () => dialog.showModal();
@@ -958,8 +1096,8 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       stopAnalysisLoop();
-      if (stream && !isFrozen) {
-        stopCamera(false);
+      if (stream) {
+        stopCamera(isFrozen);
       }
     }
   });

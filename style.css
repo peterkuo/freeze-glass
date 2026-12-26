@@ -444,6 +444,12 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.chip-icon.active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--paper-ink);
+}
+
 .segmented {
   display: inline-flex;
   align-items: center;
@@ -452,7 +458,7 @@ button:disabled {
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--line);
-  max-width: calc(100% - 52px);
+  max-width: calc(100% - 104px);
 }
 
 .seg-btn {
@@ -583,11 +589,15 @@ main[data-mode="frozen"] .shutter-core {
   color: var(--paper-ink);
 }
 
-/* Non-shifting toast positioned above primary thumb controls */
+/* Non-shifting Top Layer toast (R098) positioned above primary thumb controls */
 .toast {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 116px);
+  bottom: auto;
   inset-inline-start: 50%;
+  inset-inline-end: auto;
+  margin: 0;
+  border: 0;
   transform: translateX(-50%);
   z-index: 60;
   padding: 9px 16px;
@@ -602,6 +612,10 @@ main[data-mode="frozen"] .shutter-core {
   max-width: calc(100vw - 24px);
   text-align: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.toast[popover]:not(:popover-open):not(.show) {
+  display: none;
 }
 
 html[dir="rtl"] .toast {
@@ -802,7 +816,8 @@ pre {
 @media (max-width: 400px) {
   .brand-line strong { font-size: 0.96rem; }
   #language { min-width: 5.4rem; max-width: 7.4rem; font-size: 0.82rem; }
-  .seg-btn { min-width: 50px; padding: 5px 9px; font-size: 0.82rem; }
+  .sub-row { gap: 6px; }
+  .seg-btn { min-width: 46px; padding: 5px 8px; font-size: 0.8rem; }
   .side-btn { min-width: 62px; padding: 6px 6px; }
   .step-btn { width: 44px; min-width: 44px; }
   .shutter-btn { width: 68px; height: 68px; }

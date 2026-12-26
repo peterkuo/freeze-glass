@@ -78,7 +78,10 @@ const messages = {
     "showMetricsLabel": "Show sharpness index",
     "torchActive": "LED light on",
     "screenLightActive": "Screen light on",
-    "photoError": "Could not open image"
+    "photoError": "Could not open image",
+    "polarityLabel": "Light text (IC)",
+    "polarityDarkOnLight": "Dark text on light",
+    "polarityLightOnDark": "Light text on dark (IC)"
   },
   "zh-TW": {
     "name": "繁體中文",
@@ -157,7 +160,10 @@ const messages = {
     "showMetricsLabel": "顯示銳利度數值",
     "torchActive": "補光燈已開啟",
     "screenLightActive": "螢幕補光已開啟",
-    "photoError": "無法讀取這張圖片"
+    "photoError": "無法讀取這張圖片",
+    "polarityLabel": "黑底亮字（IC）",
+    "polarityDarkOnLight": "白底暗字模式",
+    "polarityLightOnDark": "黑底亮字模式（IC）"
   },
   "zh-CN": {
     "name": "简体中文",
@@ -236,7 +242,10 @@ const messages = {
     "showMetricsLabel": "显示锐利度数值",
     "torchActive": "补光灯已开启",
     "screenLightActive": "屏幕补光已开启",
-    "photoError": "无法读取该图片"
+    "photoError": "无法读取该图片",
+    "polarityLabel": "黑底亮字（IC）",
+    "polarityDarkOnLight": "白底暗字模式",
+    "polarityLightOnDark": "黑底亮字模式（IC）"
   },
   "ja": {
     "name": "日本語",
@@ -315,7 +324,10 @@ const messages = {
     "showMetricsLabel": "鮮鋭度スコアを表示",
     "torchActive": "LEDライト点灯",
     "screenLightActive": "画面ライト点灯",
-    "photoError": "画像を読み込めませんでした"
+    "photoError": "画像を読み込めませんでした",
+    "polarityLabel": "暗背景の明文字（IC）",
+    "polarityDarkOnLight": "明背景の暗文字モード",
+    "polarityLightOnDark": "暗背景の明文字モード（IC）"
   },
   "ko": {
     "name": "한국어",
@@ -394,7 +406,10 @@ const messages = {
     "showMetricsLabel": "선명도 지수 표시",
     "torchActive": "LED 조명 켜짐",
     "screenLightActive": "화면 조명 켜짐",
-    "photoError": "이미지를 열 수 없습니다"
+    "photoError": "이미지를 열 수 없습니다",
+    "polarityLabel": "어두운 배경 밝은 글자(IC)",
+    "polarityDarkOnLight": "밝은 배경 어두운 글자",
+    "polarityLightOnDark": "어두운 배경 밝은 글자(IC)"
   },
   "es": {
     "name": "Español",
@@ -473,7 +488,10 @@ const messages = {
     "showMetricsLabel": "Mostrar índice de nitidez",
     "torchActive": "Linterna LED encendida",
     "screenLightActive": "Luz de pantalla activa",
-    "photoError": "No se pudo abrir la imagen"
+    "photoError": "No se pudo abrir la imagen",
+    "polarityLabel": "Texto claro (IC)",
+    "polarityDarkOnLight": "Texto oscuro sobre fondo claro",
+    "polarityLightOnDark": "Texto claro sobre fondo oscuro (IC)"
   },
   "pt": {
     "name": "Português",
@@ -552,7 +570,10 @@ const messages = {
     "showMetricsLabel": "Mostrar índice de nitidez",
     "torchActive": "Lanterna LED ligada",
     "screenLightActive": "Luz de tela ligada",
-    "photoError": "Não foi possível abrir a imagem"
+    "photoError": "Não foi possível abrir a imagem",
+    "polarityLabel": "Texto claro (IC)",
+    "polarityDarkOnLight": "Texto escuro em fundo claro",
+    "polarityLightOnDark": "Texto claro em fundo escuro (IC)"
   },
   "fr": {
     "name": "Français",
@@ -631,7 +652,10 @@ const messages = {
     "showMetricsLabel": "Afficher la netteté",
     "torchActive": "Torche LED activée",
     "screenLightActive": "Éclairage écran actif",
-    "photoError": "Impossible d’ouvrir l’image"
+    "photoError": "Impossible d’ouvrir l’image",
+    "polarityLabel": "Texte clair (CI)",
+    "polarityDarkOnLight": "Texte sombre sur fond clair",
+    "polarityLightOnDark": "Texte clair sur fond sombre (CI)"
   },
   "de": {
     "name": "Deutsch",
@@ -710,7 +734,10 @@ const messages = {
     "showMetricsLabel": "Schärfewert anzeigen",
     "torchActive": "LED-Licht ein",
     "screenLightActive": "Bildschirmlicht ein",
-    "photoError": "Bild konnte nicht geöffnet werden"
+    "photoError": "Bild konnte nicht geöffnet werden",
+    "polarityLabel": "Helle Schrift (IC)",
+    "polarityDarkOnLight": "Dunkle Schrift auf hellem Grund",
+    "polarityLightOnDark": "Helle Schrift auf dunklem Grund (IC)"
   },
   "it": {
     "name": "Italiano",
@@ -789,7 +816,10 @@ const messages = {
     "showMetricsLabel": "Mostra indice nitidezza",
     "torchActive": "Luce LED accesa",
     "screenLightActive": "Luce schermo attiva",
-    "photoError": "Impossibile aprire l’immagine"
+    "photoError": "Impossibile aprire l’immagine",
+    "polarityLabel": "Testo chiaro (IC)",
+    "polarityDarkOnLight": "Testo scuro su sfondo chiaro",
+    "polarityLightOnDark": "Testo chiaro su sfondo scuro (IC)"
   },
   "ru": {
     "name": "Русский",
@@ -868,7 +898,10 @@ const messages = {
     "showMetricsLabel": "Показывать резкость",
     "torchActive": "Вспышка включена",
     "screenLightActive": "Подсветка экрана",
-    "photoError": "Не удалось открыть фото"
+    "photoError": "Не удалось открыть фото",
+    "polarityLabel": "Светлый текст (IC)",
+    "polarityDarkOnLight": "Тёмный текст на светлом",
+    "polarityLightOnDark": "Светлый текст на тёмном (IC)"
   },
   "tr": {
     "name": "Türkçe",
@@ -947,7 +980,10 @@ const messages = {
     "showMetricsLabel": "Netlik puanını göster",
     "torchActive": "LED ışık açık",
     "screenLightActive": "Ekran ışığı açık",
-    "photoError": "Görsel açılamadı"
+    "photoError": "Görsel açılamadı",
+    "polarityLabel": "Açık metin (IC)",
+    "polarityDarkOnLight": "Açık zeminde koyu metin",
+    "polarityLightOnDark": "Koyu zeminde açık metin (IC)"
   },
   "ar": {
     "name": "العربية",
@@ -1026,7 +1062,10 @@ const messages = {
     "showMetricsLabel": "إظهار مؤشر الوضوح",
     "torchActive": "ضوء الفلاش يعمل",
     "screenLightActive": "إضاءة الشاشة تعمل",
-    "photoError": "تعذّر فتح الصورة"
+    "photoError": "تعذّر فتح الصورة",
+    "polarityLabel": "نص فاتح (IC)",
+    "polarityDarkOnLight": "نص داكن على خلفية فاتحة",
+    "polarityLightOnDark": "نص فاتح على خلفية داكنة (IC)"
   },
   "hi": {
     "name": "हिन्दी",
@@ -1105,7 +1144,10 @@ const messages = {
     "showMetricsLabel": "शार्पनेस मान दिखाएँ",
     "torchActive": "LED लाइट चालू",
     "screenLightActive": "स्क्रीन लाइट चालू",
-    "photoError": "फ़ोटो नहीं खुल सकी"
+    "photoError": "फ़ोटो नहीं खुल सकी",
+    "polarityLabel": "हल्का टेक्स्ट (IC)",
+    "polarityDarkOnLight": "हल्के पृष्ठ पर गहरा टेक्स्ट",
+    "polarityLightOnDark": "गहरे पृष्ठ पर हल्का टेक्स्ट (IC)"
   },
   "bn": {
     "name": "বাংলা",
@@ -1184,7 +1226,10 @@ const messages = {
     "showMetricsLabel": "শার্পনেস মান দেখান",
     "torchActive": "LED আলো চালু",
     "screenLightActive": "স্ক্রিন আলো চালু",
-    "photoError": "ছবি খোলা যায়নি"
+    "photoError": "ছবি খোলা যায়নি",
+    "polarityLabel": "হালকা লেখা (IC)",
+    "polarityDarkOnLight": "হালকা পটে গাঢ় লেখা",
+    "polarityLightOnDark": "গাঢ় পটে হালকা লেখা (IC)"
   },
   "id": {
     "name": "Bahasa Indonesia",
@@ -1263,7 +1308,10 @@ const messages = {
     "showMetricsLabel": "Tampilkan skor ketajaman",
     "torchActive": "Lampu LED aktif",
     "screenLightActive": "Cahaya layar aktif",
-    "photoError": "Gambar tidak bisa dibuka"
+    "photoError": "Gambar tidak bisa dibuka",
+    "polarityLabel": "Teks terang (IC)",
+    "polarityDarkOnLight": "Teks gelap di latar terang",
+    "polarityLightOnDark": "Teks terang di latar gelap (IC)"
   },
   "vi": {
     "name": "Tiếng Việt",
@@ -1342,7 +1390,10 @@ const messages = {
     "showMetricsLabel": "Hiện chỉ số nét",
     "torchActive": "Đèn LED đang bật",
     "screenLightActive": "Đèn màn hình đang bật",
-    "photoError": "Không thể mở ảnh"
+    "photoError": "Không thể mở ảnh",
+    "polarityLabel": "Chữ sáng (IC)",
+    "polarityDarkOnLight": "Chữ tối trên nền sáng",
+    "polarityLightOnDark": "Chữ sáng trên nền tối (IC)"
   },
   "th": {
     "name": "ไทย",
@@ -1421,7 +1472,10 @@ const messages = {
     "showMetricsLabel": "แสดงค่าความคม",
     "torchActive": "เปิดไฟ LED แล้ว",
     "screenLightActive": "เปิดไฟหน้าจอแล้ว",
-    "photoError": "เปิดรูปภาพไม่สำเร็จ"
+    "photoError": "เปิดรูปภาพไม่สำเร็จ",
+    "polarityLabel": "อักษรสว่าง (IC)",
+    "polarityDarkOnLight": "อักษรเข้มบนพื้นสว่าง",
+    "polarityLightOnDark": "อักษรสว่างบนพื้นมืด (IC)"
   }
 };
 

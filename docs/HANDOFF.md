@@ -7,7 +7,7 @@
 ## 施工前查核與適用條件
 - 查核日期：2026-12-25。依 `C:\projects\AGENTS.md`、`webApp/AGENTS.md`、`webapp-kit/AGENTS.md`、`docs/TASTE.md`、`languages.md`、`legal.md`、`publishing.md`、`docs/LOCKING.md` 建置。
 - 主要裝置：偏行動裝置（後置鏡頭＋單手拇指操作），兼顧平板與電腦（無鏡頭或純 HTTP 環境提供「讀取照片」純記憶體備援）。
-- 公開範圍：公開 GitHub Pages（`peterkuo/freeze-glass`），版本標記 `v001 · Beta`（`version.js` 嚴格保持 `'v001'`，頁首附加 `· Beta`）。
+- 公開範圍：公開 GitHub Pages（`peterkuo/freeze-glass`），版本標記 `v002 · Beta`（`version.js` 嚴格保持 `'v002'`，頁首附加 `· Beta`）。
 - 分享二分（R053）：純個人即時工具，複製工具連結按鈕收於「？」說明頁頂端。
 
 ## 檔案分工、資料保存、版本與快取機制
@@ -41,11 +41,15 @@ node tools/publish-app.mjs freeze-glass --publish --queue
 - 公開目錄（`webApps`）同步方式：走投遞箱佇列（`--queue`）。
 
 ## 已測項目與結果、實機待測項目
-- `node --test tools/verify.mjs tools/optics.test.mjs`：24/24 PASS（含 Laplacian、MAD、穩定半秒選最清晰幀、自適應陰影濾鏡、18 語系、離線單檔、SW 快取隔離、GoatCounter 隱私、歷史隔離、零孤兒控件）。
+- `v002`（2026-12-26，依 `docs/REVIEW.md` 修繕 Top 3 與關鍵 Bug）：
+  - **修復最清晰幀被覆寫 Bug**：廢除 5 格環形緩衝區覆寫，改為獨立 `bestFrame`＋`recentFrame` 雙槽制（僅在 `isNewBest` 創銳利度新高時寫入 `bestFrame`），分析迴圈改採時間節流（48ms / ~20Hz，避免 120Hz 螢幕耗電），並微調 `minSharpness`（`balanced: 48`）減少紋理誤鎖。
+  - **補齊 IC 晶片黑底亮字（`light-on-dark`）極性**：`optics.js` `applyReadingFilter()` 支援 `polarity` 參數，定格列加入 `#polarityBtn` 一鍵切換（同步補齊 18 語系），讓黑底白字／雷雕 IC 絲印於 `B/W` 與 `Amber` 下皆可銳利反白。
+  - **修正縮放錨點與鍵盤流**：新增 `Optics.computeZoomAtAnchor()`，修正雙指捏合、雙擊 2.5× 與滑鼠滾輪縮放均精準釘住指心／游標；補上桌面鍵盤快捷鍵（`Space`/`Enter`、`+`/`-`/`0`、`R`、`1/2/3`、`I`）。
+  - **打通流程斷點與生命週期／R098**：本機照片定格模式顯示 `#frozenOpenImage` 直接換圖；待機首屏隱藏 `.controls-dock` 消除空白條與禁用快門；`visibilitychange` 隱藏時即使已定格亦呼叫 `stopCamera(true)` 釋放鏡頭硬體；定格時自動暫關 LED torch、重拍自動恢復；`#toast` 升級為 `popover="manual"` Top Layer Toast。
+- `node --test tools/verify.mjs tools/optics.test.mjs`：26/26 PASS（含 `isNewBest` 不覆寫驗證、IC 黑底亮字自適應反白、錨點縮放數學、18 語系、離線單檔、SW 快取隔離、GoatCounter 隱私、歷史隔離、零孤兒控件）。
 - `node tools/stability-lint.mjs freeze-glass`：PASS（0 error, 0 warn）。
 - `node tools/stability-smoke.mjs freeze-glass`：PASS（5/5 gates）。
-- 無頭瀏覽器 E2E 驗證：PASS（`1280×800` 桌面、`390×844` 手機、`de` 最長字、`ar` RTL、`file://` 單檔離線實開、合成陰影圖濾鏡／縮放／旋轉／螢幕補光、即時 ↔ 定格快門 Y 座標鎖定 ≤ 2px、0 console.error、0 pageerror）。
-- 實機待測（需真實手機與 HTTPS）：iOS Safari / Android Chrome 即時後置鏡頭對焦速度與實拍藥袋／IC 清晰度、硬體 LED `torch` 支援度、雙指捏合手感、主畫面安裝與手動更新。
+- 實機待測（需真實手機與 HTTPS）：iOS Safari / Android Chrome 即時後置鏡頭對焦速度與實拍藥袋／IC 清晰度、硬體 LED `torch` 定格暫關與重拍恢復、雙指捏合跟手感、主畫面安裝與手動更新。
 
 ## 已知限制與下一步
 - 等待 `webapp-kit` `gh-throttle` 的 GitHub secondary rate limit 冷卻（`2026-12-25T09:08:29.923Z`）解除後，依規取得建倉許可、建倉 `peterkuo/freeze-glass`、推送 `main`、啟用 GitHub Pages、驗收正式站並投遞公開目錄佇列。
